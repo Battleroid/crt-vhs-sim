@@ -1,0 +1,136 @@
+namespace sim.api
+// What JavaScript calls. The world lives in a box with a number for a name.
+
+@export("cv_open") pub fn cv_open(tracks: u32) -> u64 { std.hot.box_new<sim.state.World>(sim.state.open(tracks.to_u64())) }
+@export("cv_set") pub fn cv_set(h: u64, i: u32, x: f64) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    let k: u64 = i.to_u64()
+    if k < sim.p.COUNT && w.v[k] != x { w.v[k] = x; w.stale = true }
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+/// A tube brings its own mask, voltage and glass.
+@export("cv_tube") pub fn cv_tube(h: u64, k: u32, mut out: [f64]) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    let t: sim.tube.Spec = sim.tube.spec(k.to_u64())
+    w.v[sim.p.TUBE] = k.to_f64()
+    w.v[sim.p.PITCH] = t.pitch
+    w.v[sim.p.MASK_OPEN] = t.open
+    w.v[sim.p.HV_SET] = t.hv
+    for i in 0..sim.p.COUNT { out[i] = w.v[i] }
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+@export("cv_place") pub fn cv_place(h: u64, i: u32, x: f64, y: f64, z: f64, dx: f64, dy: f64, dz: f64) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    w.things[i.to_u64()] = sim.noise.Thing { p: sim.noise.V3 { x: x, y: y, z: z }, dir: sim.noise.V3 { x: dx, y: dy, z: dz } }
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+@export("cv_deck") pub fn cv_deck(h: u64, mode: u32) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    w.deck.mode = mode.to_u64()
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+@export("cv_seek") pub fn cv_seek(h: u64, x: f64) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    w.deck.x = x
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+@export("cv_degauss") pub fn cv_degauss(h: u64) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    w.set.gauss = 1.0
+    w.set.posistor = 0.0
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+/// One field: fills the shaders' struct (as words) and table.
+@export("cv_block") pub fn cv_block(h: u64, mut s: [sim.state.Sim], mut t: [f32]) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    sim.state.block(mut w)
+    s[0] = w.s[0]
+    for i in 0..t.len() { t[i] = w.t[i] }
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+@export("cv_frame") pub fn cv_frame(h: u64, dt: f64, a: u32, n: u32, mut s: [sim.state.Sim], mut t: [f32]) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    sim.state.frame(mut w, dt, a, n)
+    s[0] = w.s[0]
+    for i in 0..t.len() { t[i] = w.t[i] }
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+/// For the page: tape place, speed, tension, lacing, slip, heater, degauss, scan, drum turn.
+@export("cv_look") pub fn cv_look(h: u64, mut o: [f64]) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    o[0] = w.deck.x
+    o[1] = w.deck.speed
+    o[2] = w.deck.ten
+    o[3] = w.deck.load
+    o[4] = w.deck.slip
+    o[5] = w.set.heat
+    o[6] = w.set.gauss
+    o[7] = w.set.scan
+    o[8] = w.deck.scan.to_f64()
+    o[9] = w.deck.mode.to_f64()
+    o[10] = w.deck.play_kind.to_f64()
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+@export("cv_kinds") pub fn cv_kinds(h: u64, give: u32, mut k: [u8]) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    for i in 0..std.num.min(k.len(), w.deck.kinds.len()) { if give > 0 { w.deck.kinds[i] = k[i] } else { k[i] = w.deck.kinds[i] } }
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+@export("cv_wgsl") pub fn cv_wgsl(mut out: [u8]) -> u32 {
+    let s: str = abi.wgsl_header([abi.Wgsl.wgsl_decl(Option<sim.state.Sim>.None)])
+    let b: [u8] = s
+    let n: u64 = std.num.min(b.len(), out.len())
+    for i in 0..n { out[i] = b[i] }
+    n.to_u32()
+}
+
+// ---------- Sound: another copy of this module, in the audio thread ----------
+@export("cv_ear_open") pub fn cv_ear_open(sr: f64, tracks: u32) -> u64 { std.hot.box_new<sim.audio.Ear>(sim.audio.open(sr, tracks.to_u64())) }
+/// All the parameters, what the page says, the lines' beam, and how near each source is.
+@export("cv_ear_tell") pub fn cv_ear_tell(h: u64, v: [f64], st: [f64], lum: [f32], near: [f64]) {
+    let e: sim.audio.Ear = std.hot.box_take<sim.audio.Ear>(h)
+    let turned: bool = e.st[sim.audio.KIND] != st[sim.audio.KIND]
+    for i in 0..sim.p.COUNT { if e.v[i] != v[i] { e.v[i] = v[i]; turned = true } }
+    for i in 0..sim.audio.SAYS { e.st[i] = st[i] }
+    for i in 0..sim.audio.LINES { e.lum[i] = lum[i] }
+    for i in 0..e.near.len() { e.near[i] = near[i] }
+    sim.audio.place(mut e, st[sim.audio.X])
+    if turned { sim.audio.told(mut e) }
+    std.hot.box_put<sim.audio.Ear>(h, move e)
+}
+@export("cv_ear_dub") pub fn cv_ear_dub(h: u64, from: f64, tracks: f64, pattern: f64, sound: u32) {
+    let e: sim.audio.Ear = std.hot.box_take<sim.audio.Ear>(h)
+    sim.audio.dub(mut e, from, tracks, pattern, sound > 0)
+    std.hot.box_put<sim.audio.Ear>(h, move e)
+}
+@export("cv_ear_run") pub fn cv_ear_run(h: u64, inp: [f32], mut out: [f32]) {
+    let e: sim.audio.Ear = std.hot.box_take<sim.audio.Ear>(h)
+    sim.audio.run(mut e, inp, mut out)
+    std.hot.box_put<sim.audio.Ear>(h, move e)
+}
+/// How strong each source reaches the sound's wires: dimmer, drill, phone, CB, oven.
+@export("cv_near") pub fn cv_near(h: u64, mut o: [f64]) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    let is: [u64; 5] = [0, 1, 4, 3, 5]
+    for i in 0..5u64 {
+        let k: sim.noise.Kind = sim.noise.kind(is[i])
+        o[i] = k.volts * sim.noise.level(w.v, is[i]) * sim.noise.reach(sim.noise.gap(w.things[sim.noise.CABLE2].p, w.things[k.at].p), k.wave)
+    }
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+/// The knots of the scan under way: um across at start, middle, end, and the lift.
+@export("cv_scan") pub fn cv_scan(h: u64, mut o: [f64]) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    let sc: u64 = (w.deck.scan + 3) % 4
+    let q: u64 = ((w.deck.scan + 7) % 8) * 8
+    let i: u64 = sc * 256 * 4
+    o[0] = w.knots[i].to_f64() + w.scans[q + 1].to_f64()
+    o[1] = w.knots[i + 128 * 4].to_f64() + w.scans[q + 1].to_f64() + w.scans[q + 2].to_f64() * 0.5
+    o[2] = w.knots[i + 255 * 4].to_f64() + w.scans[q + 1].to_f64() + w.scans[q + 2].to_f64()
+    o[3] = w.knots[i + 2].to_f64()
+    o[4] = w.scans[q + 7].to_f64()
+    let s: sim.state.Sim = w.s[0]
+    o[5] = s.rf_level.to_f64()
+    o[6] = s.rf_noise.to_f64()
+    std.hot.box_put<sim.state.World>(h, move w)
+}

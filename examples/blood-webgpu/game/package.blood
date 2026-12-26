@@ -1,0 +1,5 @@
+Package {
+    name: "game"
+    deps: []
+    ffi: Ffi { symbols: ["bb_*"] }
+}

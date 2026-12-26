@@ -1,0 +1,84 @@
+namespace sim.tube
+// What each tube is, and the slow state of a set: heater, emission, degaussing, warm up.
+
+@derive(Copy)
+pub struct Spec {
+    pub w: f64, pub h: f64        // visible screen, m
+    pub rx: f64, pub ry: f64      // face radii of curvature, m (big: flat)
+    pub throw: f64                // yoke center to screen, m
+    pub sep: f64                  // between beams at the yoke, m; 0: one gun
+    pub delta: f64                // 1: guns in a triangle
+    pub mask: f64                 // 0 slots, 1 grille, 2 dots, 3 none
+    pub pitch: f64, pub open: f64 // mm, %
+    pub hv: f64                   // kV
+    pub spot: f64                 // spot at the middle, 1 sigma, m, at low current
+    pub blow: f64                 // growth of the spot with current, m per root mA
+    pub phos: f64                 // 0 P22, 1 P4, 2 P31
+
+    pub pin: f64                  // east-west correction the set was built with
+    pub peak: f64                 // beam current at full drive, mA a gun
+}
+pub fn spec(k: u64) -> Spec {
+    if k == 1 { return Spec { w: 0.4, h: 0.3, rx: 4.0, ry: 4.0, throw: 0.275, sep: 0.0055, delta: 0.0, mask: 1.0, pitch: 0.5, open: 24.0, hv: 27.0, spot: 0.00022, blow: 0.00016, phos: 0.0, pin: 0.0, peak: 0.9 } }
+    if k == 2 { return Spec { w: 0.28, h: 0.21, rx: 0.85, ry: 0.85, throw: 0.215, sep: 0.0055, delta: 0.0, mask: 1.0, pitch: 0.28, open: 24.0, hv: 22.0, spot: 0.00014, blow: 0.0001, phos: 0.0, pin: 0.0, peak: 0.5 } }
+    if k == 3 { return Spec { w: 0.4, h: 0.3, rx: 0.62, ry: 0.62, throw: 0.33, sep: 0.0068, delta: 1.0, mask: 2.0, pitch: 0.72, open: 16.0, hv: 24.0, spot: 0.00036, blow: 0.0003, phos: 0.0, pin: 0.0, peak: 0.8 } }
+    if k == 4 { return Spec { w: 0.18, h: 0.135, rx: 0.5, ry: 0.5, throw: 0.15, sep: 0.005, delta: 0.0, mask: 0.0, pitch: 0.4, open: 20.0, hv: 16.0, spot: 0.00018, blow: 0.00016, phos: 0.0, pin: 0.0, peak: 0.3 } }
+    if k == 5 { return Spec { w: 0.4, h: 0.3, rx: 0.62, ry: 0.62, throw: 0.3, sep: 0.0, delta: 0.0, mask: 3.0, pitch: 0.6, open: 60.0, hv: 16.0, spot: 0.00032, blow: 0.00022, phos: 1.0, pin: 0.0, peak: 0.35 } }
+    if k == 6 { return Spec { w: 0.24, h: 0.18, rx: 0.55, ry: 0.55, throw: 0.21, sep: 0.0, delta: 0.0, mask: 3.0, pitch: 0.6, open: 60.0, hv: 14.0, spot: 0.0002, blow: 0.00015, phos: 2.0, pin: 0.0, peak: 0.2 } }
+    Spec { w: 0.4, h: 0.3, rx: 1.0, ry: 1.0, throw: 0.275, sep: 0.0055, delta: 0.0, mask: 0.0, pitch: 0.62, open: 21.0, hv: 25.0, spot: 0.0003, blow: 0.00022, phos: 0.0, pin: 0.0, peak: 0.9 }
+}
+
+/// The yoke each tube came with (tests/yoke.mjs, delta.mjs fit them): the curvature of its line and field coils and how that changes along
+/// the neck (1/m2), three guns' dynamic convergence (with the square of each current, then with each), and the scan's six corrections.
+pub fn yoke(k: u64) -> [f64; 22] {
+    if k == 1 { return inline(-14.766, -13.889, -26.755, -78.096, -1.407, 0.041, 0.9974, 0.0187, -0.0163, 0.9965, 0.0169, -0.0185) }
+    if k == 2 { return inline(48.189, -93.337, 195.777, -341.8, -0.26, 0.925, 1.0009, 0.0052, -0.0316, 1.0021, 0.0605, 0.0376) }
+    if k == 3 { return [0.0, 0.0, 0.0, 0.0, -0.861, -0.431, 0.033, 0.0, -0.861, -0.431, -0.033, 0.0, -0.222, -1.071, 0.0, 0.011, 1.0028, 0.067, 0.0371, 1.0007, 0.04, 0.0669] }
+    if k == 4 { return inline(-7.85, -103.776, 83.221, -302.028, -0.789, 0.425, 1.0019, 0.0345, -0.0229, 1.0003, 0.0526, 0.0143) }
+    if k == 5 { return inline(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0048, 0.0707, 0.0404, 1.0019, 0.0432, 0.0714) }
+    if k == 6 { return inline(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0017, 0.0462, 0.0241, 0.9997, 0.0272, 0.0454) }
+    inline(-15.91, -17.211, -29.265, -75.48, -1.347, 0.148, 1.0089, 0.0465, -0.0065, 1.0059, 0.0338, 0.0018)
+}
+fn inline(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64, j: f64, k: f64, l: f64) -> [f64; 22] { [a, b, c, d, e, f, 0.0, 0.0, e, f, 0.0, 0.0, e, f, 0.0, 0.0, g, h, i, j, k, l] }
+
+pub struct Set {
+    pub heat: f64      // cathode, K
+    pub scan: f64      // how much of the deflection is there
+    pub gauss: f64     // degauss coil current as a share, and its phase
+    pub gauss_ph: f64
+    pub posistor: f64  // its thermistor, K above the room
+    pub on: f64        // seconds since switched on
+    pub was: bool
+}
+pub fn open() -> Set { Set { heat: 1100.0, scan: 1.0, gauss: 0.0, gauss_ph: 0.0, posistor: 0.0, on: 100.0, was: true } }
+
+/// Richardson and Dushman: what an oxide cathode can give at `t` kelvin, against 1100 K.
+pub fn emission(t: f64) -> f64 {
+    let r: f64 = std.num.max(t, 200.0) / 1100.0
+    r * r * std.f64.exp(-15086.0 * (1.0 / std.num.max(t, 200.0) - 1.0 / 1100.0))
+}
+/// Goes on by `dt` seconds.
+pub fn step(mut s: Set, v: [f64], dt: f64) {
+    let on: bool = v[sim.p.POWER] > 0.5
+    if on && !s.was { s.on = 0.0; }
+    s.was = on
+    if on { s.on += dt }
+    // Heat in as V squared over R, out as radiation and along the wires. Balanced at 1100 K for 6.3 V.
+    let volts: f64 = if on { v[sim.p.HEATER] * v[sim.p.MAINS] / 120.0 } else { 0.0 }
+    let q: f64 = s.heat / 1100.0
+    let into: f64 = volts * volts / 39.69
+    s.heat += (into - 0.8 * q * q * q * q - 0.2 * (s.heat - 295.0) / 805.0) * 330.0 * dt
+    s.heat = std.num.clamp(s.heat, 295.0, 1500.0)
+    // Scan comes up with the horizontal supply and dies in a few tens of milliseconds.
+    let to: f64 = if on && s.on > 0.4 { 1.0 } else { 0.0 }
+    s.scan += (to - s.scan) * (1.0 - std.f64.exp(-dt / (if to > s.scan { 0.12 } else { 0.035 })))
+    // The degauss coil is fed through a thermistor that chokes itself off as it heats.
+    if on && s.on <= dt * 1.5 { s.gauss = 1.0 }
+    if s.gauss > 0.0 {
+        let i: f64 = 1.0 / (1.0 + std.f64.exp((s.posistor - 90.0) / 25.0))
+        s.posistor += (i * 300.0 - s.posistor * 0.02) * dt // a fixed voltage across a rising resistance
+        s.gauss = if i < 0.03 { 0.0 } else { i }
+    } else { s.posistor -= s.posistor * 0.08 * dt }
+    s.gauss_ph += dt * 60.0
+    s.gauss_ph -= std.f64.floor(s.gauss_ph)
+}

@@ -1,0 +1,122 @@
+namespace sim.dsp
+// Complex numbers, impulse responses from frequency responses, and the lossy transmission line.
+
+@derive(Copy)
+pub struct C { pub re: f64, pub im: f64 }
+pub const TAU: f64 = 6.283185307179586
+
+pub fn c(re: f64, im: f64) -> C { C { re: re, im: im } }
+pub fn add(a: C, b: C) -> C { c(a.re + b.re, a.im + b.im) }
+pub fn mul(a: C, b: C) -> C { c(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re) }
+pub fn scale(a: C, k: f64) -> C { c(a.re * k, a.im * k) }
+pub fn div(a: C, b: C) -> C {
+    let d: f64 = std.num.max(b.re * b.re + b.im * b.im, 1e-300)
+    c((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d)
+}
+pub fn mag(a: C) -> f64 { std.f64.sqrt(a.re * a.re + a.im * a.im) }
+pub fn sqrt(a: C) -> C {
+    let m: f64 = mag(a)
+    let re: f64 = std.f64.sqrt(std.num.max((m + a.re) * 0.5, 0.0))
+    let im: f64 = std.f64.sqrt(std.num.max((m - a.re) * 0.5, 0.0))
+    if a.im < 0.0 { c(re, -im) } else { c(re, im) }
+}
+pub fn exp(a: C) -> C {
+    let (s, k) = std.f64.sin_cos(a.im)
+    let e: f64 = std.f64.exp(a.re)
+    c(e * k, e * s)
+}
+pub fn polar(m: f64, ph: f64) -> C {
+    let (s, k) = std.f64.sin_cos(ph)
+    c(m * k, m * s)
+}
+
+/// The taps of a real filter whose answer to frequency f (Hz) is h(f), delayed by `delay` samples. A raised-cosine taper on the last
+/// eighth at each end keeps the cut from ringing.
+pub fn real_fir(mut out: [f32], at: u64, taps: u64, fs: f64, delay: f64, h: f64 -> C) {
+    let m: u64 = 192
+    let acc: Vec<f64> = Vec.filled<f64>(taps, 0.0)
+    for q in 0..=m {
+        let f: f64 = q.to_f64() / m.to_f64() * fs * 0.5
+        let w: f64 = if q == 0 || q == m { 0.5 } else { 1.0 }
+        let r: C = h(f)
+        let step: C = polar(1.0, TAU * f / fs)
+        let v: C = scale(mul(r, polar(1.0, -TAU * f * delay / fs)), w / m.to_f64())
+        for k in 0..taps {
+            acc[k] = acc[k] + v.re
+            v = mul(v, step)
+        }
+    }
+    for k in 0..taps { out[at + k] = (acc[k] * taper(k, taps)).to_f32() }
+}
+/// The same for a complex filter, whose answer differs below and above zero: `taps` pairs.
+pub fn complex_fir(mut out: [f32], at: u64, taps: u64, fs: f64, delay: f64, h: f64 -> C) {
+    let m: u64 = 384
+    let re: Vec<f64> = Vec.filled<f64>(taps, 0.0)
+    let im: Vec<f64> = Vec.filled<f64>(taps, 0.0)
+    for q in 0..m {
+        let f: f64 = (q.to_f64() / m.to_f64() - 0.5) * fs
+        let step: C = polar(1.0, TAU * f / fs)
+        let v: C = scale(mul(h(f), polar(1.0, -TAU * f * delay / fs)), 1.0 / m.to_f64())
+        for k in 0..taps {
+            re[k] = re[k] + v.re
+            im[k] = im[k] + v.im
+            v = mul(v, step)
+        }
+    }
+    for k in 0..taps {
+        out[at + k * 2] = (re[k] * taper(k, taps)).to_f32()
+        out[at + k * 2 + 1] = (im[k] * taper(k, taps)).to_f32()
+    }
+}
+fn taper(k: u64, taps: u64) -> f64 {
+    let edge: f64 = taps.to_f64() / 8.0
+    let d: f64 = std.num.min(k.to_f64() + 0.5, taps.to_f64() - k.to_f64() - 0.5)
+    if d >= edge { 1.0 } else { 0.5 - 0.5 * std.f64.cos(TAU * 0.5 * d / edge) }
+}
+/// 1 below `f0`, 0 above `f1`, a raised cosine between.
+pub fn low(f: f64, f0: f64, f1: f64) -> f64 {
+    let a: f64 = std.f64.abs(f)
+    if a <= f0 { return 1.0 }
+    if a >= f1 { return 0.0 }
+    0.5 + 0.5 * std.f64.cos(TAU * 0.5 * (a - f0) / (f1 - f0))
+}
+/// A low pass that is 3 dB down at `bw`, rolling off like a 4-pole network's magnitude.
+pub fn butter(f: f64, bw: f64) -> f64 {
+    let r: f64 = f / bw
+    let r2: f64 = r * r
+    let r4: f64 = r2 * r2
+    1.0 / std.f64.sqrt(1.0 + r4 * r4)
+}
+/// One zero over one pole: (1 + jwa) / (1 + jwb).
+pub fn shelf(f: f64, a: f64, b: f64) -> C { div(c(1.0, TAU * f * a), c(1.0, TAU * f * b)) }
+
+/// A cable per meter: loop resistance at DC and at 1 MHz (skin effect grows it with the root of f), capacitance, impedance and the loss
+/// angle of its insulation.
+@derive(Copy)
+pub struct Line { pub r0: f64, pub rs: f64, pub cap: f64, pub z: f64, pub tan: f64 }
+pub fn line_kind(k: u64) -> Line {
+    if k == 0 { return Line { r0: 0.32, rs: 0.42, cap: 1.05e-10, z: 58.0, tan: 0.02 } }
+    if k == 1 { return Line { r0: 0.08, rs: 0.22, cap: 6.7e-11, z: 75.0, tan: 0.002 } }
+    if k == 2 { return Line { r0: 0.17, rs: 0.19, cap: 6.7e-11, z: 75.0, tan: 0.0008 } }
+    if k == 3 { return Line { r0: 0.11, rs: 0.11, cap: 5.3e-11, z: 75.0, tan: 0.0004 } }
+    Line { r0: 0.1, rs: 0.13, cap: 1.5e-11, z: 300.0, tan: 0.001 }
+}
+/// What reaches the load over a line of `len` meters from a source of `zs` ohms, against what a matched 75 ohm load would get. The exact
+/// two-port answer, so loss, reflections and ringing are all in it.
+pub fn cable(l: Line, len: f64, zs: f64, zl: f64, f: f64) -> C {
+    let w: f64 = TAU * std.num.max(std.f64.abs(f), 1.0)
+    let ind: f64 = l.z * l.z * l.cap
+    let skin: f64 = l.rs * std.f64.sqrt(std.f64.abs(f) / 1e6)
+    let ser: C = c(std.f64.sqrt(l.r0 * l.r0 + skin * skin), w * ind + skin)
+    let par: C = c(w * l.cap * l.tan, w * l.cap)
+    let g: C = scale(sqrt(mul(ser, par)), len)
+    let z0: C = sqrt(div(ser, par))
+    let ep: C = exp(g)
+    let em: C = exp(scale(g, -1.0))
+    let ch: C = scale(add(ep, em), 0.5)
+    let sh: C = scale(add(ep, scale(em, -1.0)), 0.5)
+    // A zl + B + C zs zl + D zs
+    let den: C = add(add(scale(ch, zl), mul(z0, sh)), add(scale(div(sh, z0), zs * zl), scale(ch, zs)))
+    let v: C = div(c(zl * (zs + 75.0) / 75.0, 0.0), den)
+    if f < 0.0 { c(v.re, -v.im) } else { v }
+}

@@ -1,0 +1,64 @@
+# CRT and VHS simulator
+
+A VHS deck and a CRT television, simulated from the recording head to the phosphor. Nothing on the screen is painted on as an effect: snow, tracking bars, color smear, and magnet stains come out of the magnetics, the cables, and the electron beam. Every slider is a physical quantity.
+
+The simulation is written in Blood and WebGPU, and the models were made with Bob.
+
+![The workbench: a TV with a magnet held to its glass, a video deck with its lid off, and tools around them](docs/images/bench.jpg)
+
+## Run
+
+You need [Node](https://nodejs.org) 24 or later, and Chrome or Edge on a computer with a good graphics card.
+
+```
+node serve.mjs
+```
+
+Open http://localhost:8787. Add `?tape=90` for a longer tape (in seconds) or `?detail=1920` for a coarser screen on a slower card.
+
+## What you can do
+
+- **Drag things.** Put a magnet on the glass, pull a plug, aim the antenna, or move the phone next to a torn cable.
+- **Adjust any part.** Click it for its settings: head gap, tape coercivity, cable length, anode voltage, and about 150 more.
+- **Swap the tube.** There are seven, from a 1965 delta-gun set to a studio monitor and a green terminal.
+- **Look inside.** Open the cases, pull everything apart, slow time down until the beam draws one line, or put a scope on the signal.
+- **Feed it.** Use test patterns, your own videos, a camera or screen, or a broadcast from the antenna, in NTSC or PAL, with sound.
+
+| Key | Does | Key | Does |
+|---|---|---|---|
+| Space | Play or pause | X | Pull everything apart |
+| S | Stop | D | Degauss |
+| R | Record | H | Hide the panels |
+| O | Open the cases | 1 to 6 | Change the view |
+
+There are 24 ready-made setups. Here are six:
+
+![Six TV screens showing the same sunset](docs/images/setups.jpg)
+
+*Top: a new tape, a worn rental tape, tracking off. Bottom: reflections between tall buildings, a magnet on the glass, a 1965 set with its convergence off.*
+
+![The deck with its lid off, showing the drum, the tape path, and the circuit board](docs/images/tape-path.jpg)
+
+## Use the look in a game
+
+Press **Export look** and you get a zip of two shader passes and four small pictures that reproduce how the bench is set. The shaders come in WGSL, GLSL, HLSL, and Godot's language.
+
+![Top: the C++ example, and the Godot example on a TV in a room. Bottom: a test card on the simulated set and through its exported look](docs/images/export.jpg)
+
+*Top: the C++ and Godot examples. Bottom: a magnet on the simulated set, left, and the same picture through the exported shaders, right.*
+
+[examples](examples) has the same small game in three forms, ready to run:
+
+- [C++ with Direct3D 11](examples/cpp-d3d11), in one file with no libraries
+- [Godot 4](examples/godot), on the whole window or on a TV in a 3D room
+- [Blood and WebGPU](examples/blood-webgpu), with the rules in Blood
+
+## Build
+
+The built files are included, so you only need this to change the simulation. Set `BLOOD` to the Blood 0.0.23 program, and `BLOOD_CC` and `BLOOD_WASM_LD` to `clang` and `wasm-ld` if they are not where `make.mjs` looks.
+
+```
+node make.mjs
+```
+
+[docs/physics.md](docs/physics.md) describes what is modeled, with sources, measurements, and limits.

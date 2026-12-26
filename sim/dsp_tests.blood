@@ -1,0 +1,30 @@
+namespace sim.dsp
+fn near(a: f64, b: f64, e: f64) -> bool { std.f64.abs(a - b) <= e }
+
+test "a matched lossless line only delays" {
+    let l: Line = Line { r0: 1e-9, rs: 1e-9, cap: 6.7e-11, z: 75.0, tan: 0.0 }
+    let v: C = cable(l, 10.0, 75.0, 75.0, 3.58e6)
+    assert near(mag(v), 1.0, 1e-4)
+    let want: C = polar(1.0, -TAU * 3.58e6 * 10.0 * 75.0 * 6.7e-11)
+    assert near(v.re, want.re, 1e-4) && near(v.im, want.im, 1e-4)
+}
+test "an open quarter wave stub doubles nothing at DC and an unterminated line reads twice" {
+    let l: Line = Line { r0: 1e-9, rs: 1e-9, cap: 6.7e-11, z: 75.0, tan: 0.0 }
+    assert near(mag(cable(l, 1.0, 75.0, 1e9, 1000.0)), 2.0, 1e-3)
+}
+test "RG-59 loses about 11 dB in 100 m at 100 MHz" {
+    let db: f64 = 20.0 * std.f64.log10(mag(cable(line_kind(2), 100.0, 75.0, 75.0, 1e8)))
+    assert db < -8.0 && db > -14.0
+}
+test "a real filter has the gain it was asked for" {
+    let h: Vec<f32> = Vec.filled<f32>(64, 0.0)
+    real_fir(mut h, 0, 64, 14318181.8, 31.5) { f => c(low(f, 2e6, 3e6), 0.0) }
+    let dc: f64 = 0.0
+    let hi: C = c(0.0, 0.0)
+    for k in 0..64u64 {
+        dc += h[k].to_f64()
+        hi = add(hi, polar(h[k].to_f64(), -TAU * 5e6 * k.to_f64() / 14318181.8))
+    }
+    assert near(dc, 1.0, 0.01)
+    assert mag(hi) < 0.01
+}

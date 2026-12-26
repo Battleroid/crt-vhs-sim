@@ -1,0 +1,150 @@
+namespace sim.mech
+// The transport: drum and capstan servos, tension, stretch, and where the heads are over the tracks. One field is 256 knots.
+
+pub const KNOTS: u64 = 256
+
+pub struct Deck {
+    pub mode: u64            // 0 stop, 1 play, 2 record, 3 pause, 4 wind (tape off the drum)
+    pub x: f64               // the tape's place under the drum, in tracks
+    pub speed: f64           // tracks a field, as it is now
+    pub scan: u64            // fields since the drum started
+    pub drum_t: f64          // drum timing error, us, and its rate
+    pub drum_v: f64
+    pub ten: f64             // tension at the drum, N
+    pub osc: f64             // lengthwise ringing of the tape between the guides, us
+    pub osc_v: f64
+    pub cap_ph: f64
+    pub reel_ph: f64
+    pub slip: f64
+    pub rng: u64
+    pub kinds: Vec<u8>       // of every track: 0 blank, else 1 + speed (0 SP, 1 LP, 2 EP) + 4 for PAL
+    pub load: f64            // 0 tape in the cassette, 1 laced round the drum
+    pub play_kind: u64
+}
+pub fn open(tracks: u64) -> Deck {
+    Deck { mode: 0, x: 0.0, speed: 0.0, scan: 0, drum_t: 0.0, drum_v: 0.0, ten: 0.3, osc: 0.0, osc_v: 0.0, cap_ph: 0.0, reel_ph: 0.0, slip: 0.0, rng: 88172645463325252, kinds: Vec.filled<u8>(tracks, 0), load: 0.0, play_kind: 0 }
+}
+@overflow(wrap)
+pub fn rand(mut d: Deck) -> f64 {
+    let x: u64 = d.rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    d.rng = x
+    (x >> 12).to_f64() / 4503599627370496.0
+}
+/// Close enough to a normal deviate for a servo's troubles: six uniform ones.
+pub fn noise(mut d: Deck) -> f64 {
+    let s: f64 = -3.0
+    for _i in 0..6u64 { s += rand(mut d) }
+    s * 1.414
+}
+/// The pitch of a track in um for a speed and a standard, and how far the tape goes in that time, um.
+pub fn pitch(kind: u64, pal: bool) -> f64 {
+    if pal { return if kind == 0 { 49.0 } else { 24.5 } }
+    if kind == 0 { 58.0 } else if kind == 1 { 29.0 } else { 19.3 }
+}
+pub fn advance(kind: u64, pal: bool) -> f64 {
+    if pal { return if kind == 0 { 467.8 } else { 233.9 } }
+    if kind == 0 { 556.4 } else if kind == 1 { 278.1 } else { 185.5 }
+}
+/// How many lines the start of a track is set off from its neighbor's.
+pub fn set_off(kind: u64, pal: bool) -> f64 {
+    if pal { return if kind == 0 { 1.5 } else { 0.75 } }
+    if kind == 0 { 1.5 } else if kind == 1 { 0.75 } else { 0.5 }
+}
+fn round(x: f64) -> f64 { std.f64.floor(x + 0.5) }
+
+/// Goes on by one field. `knots`: 4 numbers a knot (across um, late in 8fsc samples, extra spacing um, tape speed as a share), a ring of 4
+/// fields. `scans`: 8 numbers a scan, a ring of 8: track, across um at the start, um over the scan, set-off in samples, skew in samples,
+/// dihedral in samples, head, pitch.
+pub fn field(mut d: Deck, v: [f64], pal: bool, n8: f64, line8: f64, field_s: f64, mut knots: [f32], mut scans: [f32]) {
+    let dt: f64 = field_s / KNOTS.to_f64()
+    let last: f64 = (d.kinds.len() - 4).to_f64()
+    let running: bool = d.mode == 1 || d.mode == 2
+    let want: f64 = if running || d.mode == 3 { 1.0 } else { 0.0 }
+    d.load = if want > 0.5 { std.num.min(d.load + field_s / 1.6, 1.0) } else { std.num.max(d.load - field_s / 1.2, 0.0) }
+    let at: u64 = std.num.clamp(round(d.x), 0.0, last).to_u64()
+    let mark: u64 = d.kinds[at].to_u64()
+    if d.mode == 2 { d.play_kind = std.num.clamp(v[sim.p.REC_SPEED], 0.0, 2.0).to_u64() } else if mark > 0 { d.play_kind = (mark - 1) % 4 }
+    let kind: u64 = d.play_kind
+    let p: f64 = pitch(kind, pal)
+    let adv: f64 = advance(kind, pal)
+    let laced: bool = d.load > 0.98
+    let aim: f64 = if !laced { 0.0 } else if d.mode == 1 { v[sim.p.PLAY_SPEED] } else if d.mode == 2 { 1.0 } else { 0.0 }
+    let to_late: f64 = n8 / (field_s * 1e6) // samples a microsecond
+
+    // Tension: what the supply reel holds back, uneven as it turns, wound up round the drum by friction.
+    let t_supply: f64 = v[sim.p.BACK_TENSION] * (1.0 + v[sim.p.REEL_DRAG] * 0.01 * std.f64.sin(d.reel_ph))
+    d.reel_ph += 6.2832 * 0.55 * field_s * std.num.max(std.f64.abs(aim), 0.05)
+    if d.reel_ph > 6.2832 { d.reel_ph -= 6.2832 }
+    // The pinch roller holds what its force allows; past that the tape slips.
+    let need: f64 = t_supply * 2.6
+    let hold: f64 = v[sim.p.PINCH_FORCE] * 0.45
+    let slip_to: f64 = if hold < need { std.num.min((need - hold) / need, 1.0) * (0.5 + rand(mut d)) } else { 0.0 }
+    d.slip += (std.num.min(slip_to, 1.0) - d.slip) * 0.3
+
+    if d.mode == 2 && laced {
+        // Head A writes the even tracks and head B the odd ones, each at its own azimuth.
+        d.x = round(d.x)
+        if d.x.to_u64() % 2 != d.scan % 2 { d.x += 1.0 }
+    }
+    let k0: f64 = round(d.x)
+    let sc: u64 = (d.scan % 8) * 8
+    let start: f64 = d.x
+    let w_noise: f64 = 0.0
+    let stiff: f64 = 1270.0 // N, a 12.7 mm by 20 um polyester tape: its modulus by its section
+    let strain: f64 = (d.ten - 0.3) / stiff + v[sim.p.STRETCH] * 1e-6
+    let wd: f64 = 6.2832 * v[sim.p.DRUM_BW]
+    let wo: f64 = 6.2832 * 430.0
+    let rough: f64 = v[sim.p.DRUM_ERR]
+    for i in 0..KNOTS {
+        // The drum: a phase servo against bearing torque, part of it once a turn.
+        let turn: f64 = 3.14159 * ((d.scan % 2).to_f64() + i.to_f64() / KNOTS.to_f64())
+        let kick: f64 = rough * (noise(mut d) * 900.0 + 120.0 * std.f64.sin(turn * 7.0) + 60.0 * std.f64.sin(turn))
+        d.drum_v += (kick * 15.0 - 1.4 * wd * d.drum_v - wd * wd * d.drum_t) * dt
+        d.drum_t += d.drum_v * dt
+        // The free span of tape rings like a string pulled lengthwise, rubbed by the drum.
+        let rub: f64 = noise(mut d) * (0.25 + rough) * std.num.max(d.ten, 0.02) / 0.3
+        d.osc_v += (rub * wo * 60.0 - 0.35 * wo * d.osc_v - wo * wo * d.osc) * dt
+        d.osc += d.osc_v * dt
+        d.ten += (t_supply - d.ten) * dt * 25.0
+        d.cap_ph += 6.2832 * 3.54 * aim * dt
+        let ecc: f64 = v[sim.p.CAPSTAN_ECC] * std.f64.sin(d.cap_ph)
+        // The capstan: speed, less slip, and the servo pulling the right head onto the right track.
+        let sp: f64 = aim * (1.0 - d.slip)
+        if aim == 1.0 && d.mode == 1 {
+            if v[sim.p.SERVO_LOCK] > 0.5 {
+                let off: f64 = d.x - (d.scan.to_f64() + i.to_f64() / KNOTS.to_f64())
+                let e: f64 = off - 2.0 * round(off * 0.5)
+                sp -= std.num.clamp(e * 6.2832 * v[sim.p.CAP_BW] * field_s, -0.25, 0.25)
+            } else { sp += 0.004 }
+        }
+        d.speed = sp
+        d.x = d.x + sp / KNOTS.to_f64()
+        let s: f64 = i.to_f64() / KNOTS.to_f64()
+        let guide: f64 = v[sim.p.GUIDE_IN] * std.f64.exp(-s * 7.0) + v[sim.p.GUIDE_OUT] * std.f64.exp(-(1.0 - s) * 7.0)
+        let lift: f64 = std.f64.abs(guide) * 0.012 + std.num.max(0.08 - d.ten, 0.0) * 8.0
+        let o: u64 = ((d.scan % 4) * KNOTS + i) * 4
+        knots[o] = (v[sim.p.TRACKING] + guide + ecc * p / adv + w_noise + (d.x - start - aim * (s + 1.0 / KNOTS.to_f64())) * p).to_f32()
+        knots[o + 1] = ((d.drum_t + d.osc) * to_late).to_f32()
+        knots[o + 2] = (lift + (1.0 - d.load) * 40.0).to_f32()
+        knots[o + 3] = sp.to_f32()
+    }
+    scans[sc] = k0.to_f32()
+    scans[sc + 1] = ((start - k0) * p).to_f32()
+    scans[sc + 2] = ((aim - 1.0) * p).to_f32()
+    scans[sc + 3] = (set_off(kind, pal) * line8).to_f32()
+    scans[sc + 4] = (strain * n8).to_f32()
+    scans[sc + 5] = if d.scan % 2 == 1 { (v[sim.p.DIHEDRAL] * to_late).to_f32() } else { 0.0 }
+    scans[sc + 6] = (d.scan % 2).to_f32()
+    scans[sc + 7] = p.to_f32()
+    if d.mode == 2 && laced {
+        let t: u64 = std.num.clamp(k0, 0.0, last).to_u64()
+        d.kinds[t] = (1 + kind + (if pal { 4u64 } else { 0u64 })).to_u8()
+        d.x = k0 + 1.0
+    }
+    if d.mode == 4 { d.x += v[sim.p.PLAY_SPEED] * 12.0 }
+    d.x = std.num.clamp(d.x, 0.0, last)
+    d.scan += 1
+}

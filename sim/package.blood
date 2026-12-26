@@ -1,0 +1,5 @@
+Package {
+    name: "sim"
+    deps: [Dep { name: "abi", source: .Blood, caps: [] }]
+    ffi: Ffi { symbols: ["cv_*"] }
+}

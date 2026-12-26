@@ -1,0 +1,8 @@
+// Exports the look of a setup into a folder: node tests/look_export.mjs "setup name" folder
+import { mkdirSync, writeFileSync } from 'node:fs'; import { dirname, join } from 'node:path'; import { browser } from './lib.mjs';
+export async function exportTo(b, name, dir) {
+  // The files come over a piece at a time: one very long answer never arrives.
+  const r = await b.ev(`(async()=>{ await app.setup(${JSON.stringify(name)}); await new Promise((ok)=>setTimeout(ok,1500)); const r = globalThis.looked = await app.exportLook(false); return r ? { look: r.look, notes: r.notes, sizes: Object.fromEntries(Object.entries(r.files).map(([k,v])=>{ const u = typeof v==='string'?new TextEncoder().encode(v):v; r.files[k]=u; return [k,u.length]; })) } : { error: document.querySelector('#say').textContent }; })()`);
+  if (r.error) throw new Error(`${name}: ${r.error}`); for (const [k, n] of Object.entries(r.sizes)) { const p = join(dir, k), parts = []; for (let i = 0; i < n; i += 480000) parts.push(Buffer.from(await b.ev(`(()=>{ const u = looked.files[${JSON.stringify(k)}].subarray(${i},${i + 480000}); let s=''; for (let i=0;i<u.length;i+=32768) s+=String.fromCharCode(...u.subarray(i,i+32768)); return btoa(s); })()`), 'base64')); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, Buffer.concat(parts)); } return r;
+}
+if (import.meta.main) { const b = await browser('index.html'); try { const t = Date.now(), r = await exportTo(b, process.argv[2], process.argv[3]); console.log(JSON.stringify(r.look), r.notes, `${((Date.now() - t) / 1000).toFixed(0)} s`); await b.shot(join(process.argv[3], '_bench.png')); } catch (e) { console.log('FAIL', e.message, b.log.slice(0, 5).join('\n')); process.exitCode = 1; } finally { await b.close(); } }

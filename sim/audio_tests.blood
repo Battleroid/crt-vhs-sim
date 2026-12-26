@@ -1,0 +1,8 @@
+namespace sim.audio
+test "without bias a small sound is lost in the coating's dead zone, with it the sound comes through straight" {
+    let quiet: f64 = record(0.1, 0.0, 0.82) / 0.1
+    let a: f64 = record(0.1, 1.0, 0.82) / 0.1
+    let b: f64 = record(0.2, 1.0, 0.82) / 0.2
+    assert quiet < 0.4 * a
+    assert std.f64.abs(a / b - 1.0) < 0.08
+}

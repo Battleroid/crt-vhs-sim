@@ -1,0 +1,6 @@
+build/
+.claude/
+.godot/
+*.exe
+models/previews/
+docs/plans/

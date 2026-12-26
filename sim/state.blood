@@ -1,0 +1,349 @@
+namespace sim.state
+// Everything the shaders are told, in one struct (its WGSL is written from this one) and one table of numbers.
+
+pub const FIR: u64 = 128
+pub const T_KNOTS: u64 = 6144
+pub const T_SCANS: u64 = 10240
+pub const T_NOISE: u64 = 10304
+pub const T_MAG: u64 = 10464
+pub const T_YOKE: u64 = 10496
+pub const T_LEN: u64 = 10528
+// Filters, by place in the table.
+pub const F_ENCY: u64 = 0
+pub const F_ENCC: u64 = 1
+pub const F_C1: u64 = 2
+pub const F_RECY: u64 = 3
+pub const F_RECC: u64 = 4
+pub const F_DEM: u64 = 5
+pub const F_PBY: u64 = 6
+pub const F_CU: u64 = 7
+pub const F_C2: u64 = 8
+pub const F_CH0: u64 = 9
+pub const F_CH1: u64 = 10
+pub const F_IF0: u64 = 11
+pub const F_IF1: u64 = 12
+pub const F_TVY: u64 = 13
+pub const F_TVC: u64 = 14
+pub const F_BPF: u64 = 15
+pub const F_FOLD: u64 = 16
+pub const F_HEAD: u64 = 20
+pub const F_SEPY: u64 = 36
+
+@repr(C) @derive(abi.C, abi.Wgsl, Copy)
+pub struct Sim {
+    n0: u32, n: u32, frame_at: u32, frame_n: u32, block: u32, n80: u32, n8: u32, line_n: u32,
+    lines: u32, pal: u32, src: u32, pattern: u32, mode: u32, vcr_in: u32, link: u32, tv_input: u32,
+    sc0: f32, dsc: f32, fs: f32, secs: f32, sw: f32, fm0: f32, fmk: f32, wclip: f32,
+    dclip: f32, rec_y: f32, rec_c: f32, hc: f32, sq: f32, fu: f32, fu0: f32, doc: f32,
+    comb: f32, az_a: f32, az_b: f32, az_t: f32, wa: f32, wb: f32, clog_a: f32, clog_b: f32,
+    wear: f32, dxu: f32, tnoise: f32, pnoise: f32, debris: f32, debris_h: f32, crease: f32, crease_pos: f32,
+    heat: f32, mold: f32, tracks: u32, rec_track: u32, rec_gap: f32, scan: u32, laced: f32, vcr_apc: f32,
+    rf_level: f32, rf_noise: f32, g1: f32, g1_d: f32, g2: f32, g2_d: f32, co: f32, co_f: f32,
+    agc: f32, det: u32, tv_comb: u32, contrast: f32, bright: f32, color: f32, tint: f32, killer: f32,
+    afc_p: f32, afc_i: f32, h_free: f32, v_free: f32, apc_p: f32, apc_i: f32, slice: f32, slew: f32,
+    hv_set: f32, hv_r: f32, hv_c: f32, abl: f32, width: f32, height: f32, hpos: f32, vpos: f32,
+    pin: f32, hdrive: f32, vdrive: f32, scan_on: f32, hv_nom: f32, ripple: f32, power: f32, gas: f32,
+    kr: f32, kg: f32, kb: f32, mr: f32, mg: f32, mb: f32, cut: f32, vamp: f32,
+    w: f32, h: f32, rx: f32, ry: f32, reach: f32, sep: f32, delta: f32, mask: u32,
+    pitch: f32, open: f32, spot: f32, blow: f32, phos: u32, ah: f32, av: f32, dome: f32,
+    mask_mag: f32, shield: f32, ex: f32, ey: f32, ez: f32, q4x: f32, q4y: f32, q6: f32,
+    d2x: f32, d2y: f32, yrot: f32, yz: f32, focus: f32, gauss: f32, gauss_ph: f32, dt: f32,
+    decay: f32, glass_t: f32, glass_tr: f32, burn: f32, room: f32, exposure: f32, beam_a: u32, beam_n: u32,
+    peak: f32, see: f32, nom: u32, res_w: u32, res_h: u32, comb_d: u32, rnd: u32, gain: f32
+}
+
+pub struct World {
+    pub v: Vec<f64>
+    pub deck: sim.mech.Deck
+    pub set: sim.tube.Set
+    pub air: sim.noise.State
+    pub things: Vec<sim.noise.Thing>
+    pub t: Vec<f32>
+    pub knots: Vec<f32>
+    pub scans: Vec<f32>
+    pub stale: bool
+    pub n0: f64          // samples so far, exact
+    pub block: u64
+    pub sc: f64          // subcarrier phase, cycles
+    pub fu: f64
+    pub s: Vec<Sim>
+}
+pub fn open(tracks: u64) -> World {
+    World { v: sim.p.defaults(), deck: sim.mech.open(tracks), set: sim.tube.open(), air: sim.noise.open(), things: sim.noise.home(), t: Vec.filled<f32>(T_LEN, 0.0), knots: Vec.filled<f32>(4096, 0.0), scans: Vec.filled<f32>(64, 0.0), stale: true, n0: 0.0, block: 0, sc: 0.0, fu: 0.0, s: [] }
+}
+fn wrap(x: f64) -> f64 { x - std.f64.floor(x) }
+fn db(x: f64) -> f64 { std.f64.pow(10.0, x / 20.0) }
+
+/// The two standards. Samples a line are whole; the rates are four times the subcarrier (PAL a hair off it, so its lines are whole too).
+@derive(Copy)
+pub struct Std { pub fs: f64, pub line: f64, pub lines: f64, pub fsc: f64, pub fu: f64, pub fm0: f64, pub fmk: f64, pub vel: f64 }
+pub fn standard(pal: bool) -> Std {
+    if pal { return Std { fs: 17734375.0, line: 1135.0, lines: 625.0, fsc: 4433618.75, fu: 626953.125, fm0: 3.8, fmk: 1.0, vel: 4.87 } }
+    Std { fs: 14318181.818181818, line: 910.0, lines: 525.0, fsc: 3579545.4545454546, fu: 629370.6293706294, fm0: 3.4, fmk: 1.0, vel: 5.8 }
+}
+
+/// Every filter from the values of the parts that make it.
+pub fn filters(mut w: World) {
+    let pal: bool = w.v[sim.p.STD] > 0.5
+    let st: Std = standard(pal)
+    let fs: f64 = st.fs
+    let fs8: f64 = fs * 2.0
+    let mhz: f64 = 1e6
+    let ybw: f64 = w.v[sim.p.ENC_Y_BW] * mhz
+    let cbw: f64 = w.v[sim.p.ENC_C_BW] * mhz
+    sim.dsp.real_fir(mut w.t, F_ENCY * FIR, 64, fs, 32.0) { f => sim.dsp.c(sim.dsp.low(f, ybw, ybw * 1.25), 0.0) }
+    sim.dsp.real_fir(mut w.t, F_ENCC * FIR, 64, fs, 32.0) { f => sim.dsp.c(sim.dsp.butter(f, cbw), 0.0) }
+    // The two cables, with what they are plugged into.
+    for q in 0..2u64 {
+        let l: sim.dsp.Line = sim.dsp.line_kind(w.v[if q == 0 { sim.p.C1_TYPE } else { sim.p.C2_TYPE }].to_u64())
+        let len: f64 = w.v[if q == 0 { sim.p.C1_LEN } else { sim.p.C2_LEN }]
+        let zl: f64 = w.v[if q == 0 { sim.p.C1_TERM } else { sim.p.C2_TERM }]
+        let rc: f64 = w.v[if q == 0 { sim.p.C1_CONTACT } else { sim.p.C2_CONTACT }]
+        let inn: bool = w.v[if q == 0 { sim.p.C1_PLUG } else { sim.p.C2_PLUG }] > 0.5
+        sim.dsp.real_fir(mut w.t, (if q == 0 { F_C1 } else { F_C2 }) * FIR, 64, fs, 32.0) { f =>
+            let r: sim.dsp.C = sim.dsp.scale(sim.dsp.cable(l, len, 75.0 + rc, zl, f), 75.0 / (75.0 + rc))
+            // Out of its jack only a picofarad couples it.
+            let k: sim.dsp.C = if inn { sim.dsp.c(1.0, 0.0) } else { sim.dsp.div(sim.dsp.c(0.0, 6.283 * f * 1e-12 * 75.0), sim.dsp.c(1.0, 6.283 * f * 1e-12 * 75.0)) }
+            sim.dsp.scale(sim.dsp.mul(r, k), sim.dsp.low(f, fs * 0.44, fs * 0.5))
+        }
+    }
+    let rbw: f64 = w.v[sim.p.REC_Y_BW] * mhz
+    let pbw: f64 = w.v[sim.p.PB_Y_BW] * mhz
+    let sharp: f64 = db(w.v[sim.p.VCR_SHARP]) - 1.0
+    // VHS pre-emphasis: 1.3 us, 5 to 1.
+    sim.dsp.real_fir(mut w.t, F_RECY * FIR, 128, fs, 32.0) { f => sim.dsp.scale(sim.dsp.shelf(f, 1.3e-6, 0.26e-6), sim.dsp.butter(f, rbw * 1.25)) }
+    sim.dsp.real_fir(mut w.t, F_SEPY * FIR, 64, fs, 32.0) { f => sim.dsp.c(sim.dsp.low(f, rbw * 0.92, st.fsc * 0.97), 0.0) }
+    sim.dsp.real_fir(mut w.t, F_PBY * FIR, 128, fs, 32.0) { f =>
+        let lift: f64 = 1.0 + sharp * std.f64.exp(-(std.f64.abs(f) - 2.2e6) * (std.f64.abs(f) - 2.2e6) / 1.2e12)
+        sim.dsp.scale(sim.dsp.shelf(f, 0.26e-6, 1.3e-6), sim.dsp.butter(f, pbw) * lift)
+    }
+    sim.dsp.real_fir(mut w.t, F_RECC * FIR, 64, fs, 32.0) { f => sim.dsp.c(sim.dsp.butter(f, 0.55e6), 0.0) }
+    let ubw: f64 = w.v[sim.p.PB_C_BW] * 1e3
+    sim.dsp.real_fir(mut w.t, F_CU * FIR, 128, fs8, 64.0) { f => sim.dsp.c(sim.dsp.butter(f, ubw), 0.0) }
+    // Only what is above zero passes the demodulator's filter: a carrier and its quadrature at once.
+    sim.dsp.complex_fir(mut w.t, F_DEM * FIR, 64, fs8, 32.0) { f => sim.dsp.c(if f < 0.9e6 { 0.0 } else if f < 1.7e6 { 0.5 - 0.5 * std.f64.cos(3.14159 * (f - 0.9e6) / 0.8e6) } else { sim.dsp.low(f, 7.2e6, 9.5e6) }, 0.0) }
+    // Television channel: 0.75 MHz of the lower side, all of the upper, and the set's slope through the carrier.
+    let vsb: f64 = -1.25e6
+    let zl2: f64 = w.v[sim.p.C2_TERM]
+    let l2: sim.dsp.Line = sim.dsp.line_kind(w.v[sim.p.C2_TYPE].to_u64())
+    let len2: f64 = w.v[sim.p.C2_LEN]
+    let up: f64 = if pal { 5.5e6 } else { 4.5e6 }
+    sim.dsp.complex_fir(mut w.t, F_CH0 * FIR, 64, fs, 32.0) { f => sim.dsp.c(if f < 0.0 { sim.dsp.low(f, 0.75e6, -vsb) } else { sim.dsp.low(f, up + 0.3e6, up + 0.9e6) }, 0.0) }
+    sim.dsp.complex_fir(mut w.t, F_CH1 * FIR, 64, fs, 32.0) { f => sim.dsp.scale(sim.dsp.cable(l2, len2, 75.0, zl2, 61.25e6 + f), sim.dsp.low(f, up + 0.3e6, fs * 0.48)) }
+    let ft: f64 = w.v[sim.p.FINE_TUNE] * 1e3
+    for q in 0..2u64 {
+        sim.dsp.complex_fir(mut w.t, (if q == 0 { F_IF0 } else { F_IF1 }) * FIR, 64, fs, 32.0) { g =>
+            let f: f64 = g + ft
+            let slope: f64 = std.num.clamp((f + 0.75e6) / 1.5e6, 0.0, 1.0)
+            // A trap for the sound, 26 dB down, or it beats with the color at 920 kHz.
+            let trap: f64 = 1.0 - 0.95 * std.f64.exp(-(f - up) * (f - up) / 2.2e10)
+            sim.dsp.c(slope * sim.dsp.low(f, up - 0.35e6, up + 0.6e6) * trap * 2.0, 0.0)
+        }
+    }
+    let vbw: f64 = w.v[sim.p.VID_BW] * mhz
+    let peak: f64 = db(w.v[sim.p.SHARP]) - 1.0
+    sim.dsp.real_fir(mut w.t, F_TVY * FIR, 64, fs, 32.0) { f =>
+        let d: f64 = std.f64.abs(f) - 2.6e6
+        sim.dsp.c(sim.dsp.butter(f, vbw) * (1.0 + peak * std.f64.exp(-d * d / 1.8e12)), 0.0)
+    }
+    sim.dsp.real_fir(mut w.t, F_TVC * FIR, 64, fs, 32.0) { f => sim.dsp.c(sim.dsp.butter(f, 0.6e6) * 2.0, 0.0) }
+    sim.dsp.real_fir(mut w.t, F_BPF * FIR, 64, fs, 32.0) { f => sim.dsp.c(sim.dsp.low(std.f64.abs(f) - st.fsc, 0.65e6, 1.5e6), 0.0) }
+    // The coating's four layers, each as it reads from the surface: a longitudinal magnetization gives a voltage of
+    // -j sgn(k) (exp(-k y1) - exp(-k y2)).
+    let ys: [f64; 5] = [0.0, 0.12e-6, 0.35e-6, 0.8e-6, 2.0e-6]
+    let vel: f64 = st.vel
+    for q in 0..4u64 {
+        let y1: f64 = ys[q]
+        let y2: f64 = ys[q + 1]
+        sim.dsp.real_fir(mut w.t, (F_FOLD + q) * FIR, 96, fs8 * 2.0, 48.0) { f =>
+            let k: f64 = 6.283185 * f / vel
+            sim.dsp.c(0.0, -(std.f64.exp(-k * y1) - std.f64.exp(-k * y2)) * sim.dsp.low(f, 9e6, 13e6))
+        }
+    }
+    // The head: gap null, spacing loss for 16 spacings (0 to 2.25 um, by squares), and its inductance ringing with its capacitance.
+    let g: f64 = w.v[sim.p.HEAD_GAP] * 1e-6
+    let ind: f64 = w.v[sim.p.HEAD_L] * 1e-6
+    let cap: f64 = w.v[sim.p.HEAD_C] * 1e-12
+    let res: f64 = w.v[sim.p.HEAD_R]
+    for q in 0..16u64 {
+        let d: f64 = (q * q).to_f64() * 0.01e-6
+        sim.dsp.real_fir(mut w.t, (F_HEAD + q) * FIR, 64, fs8, 32.0) { f =>
+            let k: f64 = 6.283185 * f / vel
+            let a: f64 = k * g * 0.5
+            let null: f64 = if a < 1e-6 { 1.0 } else { std.f64.sin(a) / a }
+            let om: f64 = 6.283185 * f
+            let ring: sim.dsp.C = sim.dsp.div(sim.dsp.c(1.0, 0.0), sim.dsp.c(1.0 - om * om * ind * cap, om * ind / res))
+            sim.dsp.scale(ring, null * std.f64.exp(-k * d) * sim.dsp.low(f, 9e6, 13e6))
+        }
+    }
+}
+
+/// Blood's side of one field of signal.
+pub fn block(mut w: World) {
+    if w.stale { filters(mut w); w.stale = false }
+    let pal: bool = w.v[sim.p.STD] > 0.5
+    let st: Std = standard(pal)
+    let whole: f64 = st.line * st.lines
+    let half: f64 = whole * 0.5
+    let odd: u64 = w.block % 2
+    let from8: f64 = w.n0
+    let n8: f64 = half * 2.0
+    let secs: f64 = half / st.fs
+    let s0: f64 = std.f64.floor(from8 * 0.5)
+    let n: f64 = std.f64.floor((from8 + n8) * 0.5) - s0
+    sim.mech.field(mut w.deck, w.v, pal, n8, st.line * 2.0, secs, mut w.knots, mut w.scans)
+    for i in 0..4096u64 { w.t[T_KNOTS + i] = w.knots[i] }
+    for i in 0..64u64 { w.t[T_SCANS + i] = w.scans[i] }
+    let scan: u64 = w.deck.scan - 1
+    let r1: f64 = sim.mech.rand(mut w.deck)
+    let r2: f64 = sim.mech.rand(mut w.deck)
+    sim.noise.rows(mut w.air, w.v, w.things, n, st.fs, r1, r2, mut w.t, T_NOISE)
+    let v: [f64] = w.v
+    let s: Sim = common(v, w.set, w.things)
+    s.n0 = low32(s0)
+    s.n = n.to_u32()
+    s.frame_at = if odd == 1 { std.f64.floor(half).to_u32() } else { 0 }
+    s.frame_n = whole.to_u32()
+    s.block = (w.block % 4294967296).to_u32()
+    s.n80 = low32(from8)
+    s.n8 = n8.to_u32()
+    s.line_n = st.line.to_u32()
+    s.lines = st.lines.to_u32()
+    s.mode = (if w.deck.load > 0.98 { w.deck.mode } else { 0u64 }).to_u32()
+    s.sc0 = w.sc.to_f32()
+    s.dsc = (st.fsc / st.fs - 0.25).to_f32()
+    s.fs = (st.fs * 1e-6).to_f32()
+    s.secs = secs.to_f32()
+    s.sw = (v[sim.p.SWITCH_PT] * st.line).to_f32()
+    s.fm0 = st.fm0.to_f32()
+    s.fmk = st.fmk.to_f32()
+    s.fu = (st.fu / st.fs).to_f32()
+    s.fu0 = w.fu.to_f32()
+    s.dxu = (st.vel / (st.fs * 2.0) * 1e6).to_f32()
+    s.tracks = w.deck.kinds.len().to_u32()
+    s.scan = (scan % 4294967296).to_u32()
+    s.rec_track = w.t[T_SCANS + (scan % 8) * 8].to_u32()
+    s.laced = w.deck.load.to_f32()
+    let hz: f64 = st.fs / st.line
+    let wn: f64 = 6.2832 * v[sim.p.AFC_BW] / hz
+    s.afc_p = std.num.min(1.4 * wn, 0.9).to_f32()
+    s.afc_i = std.num.min(wn * wn, 0.3).to_f32()
+    s.h_free = (st.fs / (hz + v[sim.p.HHOLD])).to_f32()
+    s.v_free = (hz / (st.fs / half + v[sim.p.VHOLD])).to_f32()
+    let wa: f64 = 6.2832 * v[sim.p.APC_BW] / hz
+    s.apc_p = std.num.min(1.4 * wa, 0.9).to_f32()
+    s.apc_i = std.num.min(wa * wa, 0.3).to_f32()
+    s.vcr_apc = std.num.min(8.8 * v[sim.p.VCR_APC] / hz, 0.95).to_f32()
+    s.slew = (v[sim.p.VID_SLEW] / (st.fs * 1e-6)).to_f32()
+    s.agc = std.num.min(6.2832 * v[sim.p.AGC_BW] * 512.0 / st.fs, 1.0).to_f32()
+    s.co_f = (v[sim.p.COCHANNEL_OFF] * 1e3 / st.fs).to_f32()
+    s.g1_d = (v[sim.p.GHOST1_US] * st.fs * 1e-6).to_f32()
+    s.g2_d = (v[sim.p.GHOST2_US] * st.fs * 1e-6).to_f32()
+    s.comb_d = if pal { (st.line * 2.0).to_u32() } else { st.line.to_u32() }
+    s.pal = if pal { 1 } else { 0 }
+    s.rnd = (r1 * 4294967295.0).to_u32()
+    w.s = [s]
+    w.n0 = from8 + n8
+    w.block += 1
+    w.sc = wrap(w.sc + n * st.fsc / st.fs)
+    w.fu = wrap(w.fu + n * st.fu / st.fs)
+}
+@overflow(wrap)
+fn low32(x: f64) -> u32 { (x.to_u64() & 4294967295).to_u32() }
+
+/// What a displayed frame needs: the set's slow state, and what is round the tube.
+pub fn frame(mut w: World, dt: f64, beam_a: u32, beam_n: u32) {
+    sim.tube.step(mut w.set, w.v, dt)
+    let s: Sim = if w.s.len() > 0 { w.s[0] } else { common(w.v, w.set, w.things) }
+    let c: Sim = common(w.v, w.set, w.things)
+    // The block's numbers stay, the rest is as it is now.
+    c.n0 = s.n0
+    c.n = s.n
+    c.n80 = s.n80
+    c.n8 = s.n8
+    c.line_n = s.line_n
+    c.lines = s.lines
+    c.fs = s.fs
+    c.pal = s.pal
+    c.secs = s.secs
+    c.v_free = s.v_free
+    c.h_free = s.h_free
+    c.block = s.block
+    c.dt = dt.to_f32()
+    c.beam_a = beam_a
+    c.beam_n = beam_n
+    // Magnets, in the tube's own axes: x right and y up as seen from the front, z out of the screen.
+    let tv: sim.noise.V3 = w.things[sim.noise.TV].p
+    let ms: [u64; 4] = [sim.noise.MAGNET, sim.noise.SPEAKER, sim.noise.WAND, sim.noise.RING]
+    let mo: [f64; 4] = [w.v[sim.p.MAGNET], w.v[sim.p.SPEAKER], w.v[sim.p.I_WAND], w.v[sim.p.RING]]
+    for i in 0..4u64 {
+        let g: sim.noise.Thing = w.things[ms[i]]
+        let o: u64 = T_MAG + i * 8
+        w.t[o] = (g.p.x - tv.x).to_f32()
+        w.t[o + 1] = (g.p.y - tv.y).to_f32()
+        w.t[o + 2] = (g.p.z - tv.z).to_f32()
+        w.t[o + 3] = 0.0
+        w.t[o + 4] = (g.dir.x * mo[i]).to_f32()
+        w.t[o + 5] = (g.dir.y * mo[i]).to_f32()
+        w.t[o + 6] = (g.dir.z * mo[i]).to_f32()
+        w.t[o + 7] = if i == 2 { 1.0 } else { 0.0 } // fed from the mains
+    }
+    let y: [f64; 22] = sim.tube.yoke(w.v[sim.p.TUBE].to_u64())
+    for i in 0..22u64 { w.t[T_YOKE + i] = (y[i] * (if i > 3 && i < 16 { w.v[sim.p.CONV_DYN] * 0.01 } else { 1.0 })).to_f32() }
+    w.s = [c]
+}
+
+fn f(x: f64) -> f32 { x.to_f32() }
+fn common(v: [f64], set: sim.tube.Set, things: [sim.noise.Thing]) -> Sim {
+    let k: u64 = v[sim.p.TUBE].to_u64()
+    let t: sim.tube.Spec = sim.tube.spec(k)
+    let deg: f64 = 0.017453292519943295
+    let em: f64 = sim.tube.emission(set.heat) * t.peak * 5.0
+    let az: f64 = v[sim.p.HEAD_AZ]
+    let err: f64 = v[sim.p.HEAD_AZ_ERR]
+    let earth: f64 = v[sim.p.I_EARTH] * 1e-6
+    let ea: f64 = v[sim.p.I_EARTH_AZ] * deg
+    // Received field to antenna volts across 75 ohms, then as a share of a strong station's 1 mV.
+    let aim: f64 = v[sim.p.ANT_AZ] * deg
+    let kind: u64 = v[sim.p.ANT_KIND].to_u64()
+    let cosa: f64 = std.f64.abs(std.f64.cos(aim))
+    let fit: f64 = v[sim.p.ANT_LEN] / 100.0
+    let dip: f64 = std.num.min(fit / 0.75, 1.0) * std.f64.exp(-std.num.max(fit - 0.75, 0.0) * 0.8)
+    let gain: f64 = if kind == 0 { (0.03 + cosa) * dip } else if kind == 1 { 2.8 * (0.02 + std.f64.pow(std.num.max(std.f64.cos(aim), 0.0), 6.0)) } else { 0.12 }
+    let back: f64 = if kind == 1 { 0.05 + std.f64.pow(std.num.max(std.f64.cos(aim - 1.9), 0.0), 6.0) } else { 0.1 + std.f64.abs(std.f64.cos(aim - 1.9)) }
+    let volts: f64 = std.f64.pow(10.0, v[sim.p.TX_LEVEL] / 20.0) * 1e-6 * 0.75 * gain
+    let rel: f64 = back / std.num.max(gain, 0.02)
+    let th: f64 = std.f64.sqrt(4.0 * 1.38e-23 * 290.0 * 75.0 * 14.3e6 * std.f64.pow(10.0, v[sim.p.TUNER_NF] / 10.0)) * 0.5
+    let hd: f64 = v[sim.p.VCR_PREAMP_NF] * 1e-9 * std.f64.sqrt(14.3e6) / 2.5e-4
+    let four: f64 = v[sim.p.CONV_4A] * deg * 2.0
+    let two: f64 = v[sim.p.CONV_2A] * deg
+    let warm: f64 = v[sim.p.MAINS] / 120.0
+    // The white balance a factory sets: each tube's phosphors and gaps want their own share from each gun.
+    let whr: [f64; 7] = [1.15, 1.16, 1.17, 1.07, 1.13, 1.0, 1.0]
+    let whg: [f64; 7] = [0.875, 0.85, 0.82, 0.935, 0.88, 1.0, 1.0]
+    let whb: [f64; 7] = [1.03, 1.05, 1.09, 1.08, 1.07, 1.0, 1.0]
+    let wh_r: f64 = whr[k]
+    let wh_g: f64 = whg[k]
+    let wh_b: f64 = whb[k]
+    Sim {
+        n0: 0, n: 238875, frame_at: 0, frame_n: 477750, block: 0, n80: 0, n8: 477750, line_n: 910,
+        lines: 525, pal: 0, src: v[sim.p.SRC].to_u32(), pattern: v[sim.p.PATTERN].to_u32(), mode: 0, vcr_in: v[sim.p.VCR_IN].to_u32(), link: v[sim.p.VCR_LINK].to_u32(), tv_input: v[sim.p.TV_INPUT].to_u32(),
+        sc0: 0.0, dsc: 0.0, fs: 14.318182, secs: 0.0167, sw: 5915.0, fm0: 3.4, fmk: 1.0, wclip: f(v[sim.p.REC_WHITE_CLIP] * 0.01),
+        dclip: f(v[sim.p.REC_DARK_CLIP] * 0.01), rec_y: f(v[sim.p.REC_Y]), rec_c: f(v[sim.p.REC_C]), hc: f(v[sim.p.COERCIVITY]), sq: f(v[sim.p.SQUARENESS]), fu: 0.0, fu0: 0.0, doc: f(v[sim.p.DOC_LEVEL] * 0.01),
+        comb: f(v[sim.p.VCR_COMB]), az_a: f(std.f64.tan((az + err) * deg)), az_b: f(std.f64.tan((-az + err) * deg)), az_t: f(std.f64.tan(6.0 * deg)), wa: f(v[sim.p.HEAD_W_A]), wb: f(v[sim.p.HEAD_W_B]), clog_a: f(v[sim.p.CLOG_A]), clog_b: f(v[sim.p.CLOG_B]),
+        wear: f(v[sim.p.HEAD_WEAR]), dxu: 0.2, tnoise: f(db(v[sim.p.TAPE_NOISE])), pnoise: f(hd), debris: f(v[sim.p.DEBRIS]), debris_h: f(v[sim.p.DEBRIS_H]), crease: f(v[sim.p.CREASE]), crease_pos: f(v[sim.p.CREASE_POS] * 0.01),
+        heat: f(1.0 - v[sim.p.TAPE_HEAT] * 0.01), mold: f(v[sim.p.TAPE_MOLD]), tracks: 0, rec_track: 0, rec_gap: f(v[sim.p.REC_GAP]), scan: 0, laced: 0.0, vcr_apc: 0.1,
+        rf_level: f(volts / 1e-3), rf_noise: f(th / 1e-3), g1: f(db(v[sim.p.GHOST1]) * rel), g1_d: 0.0, g2: f(db(v[sim.p.GHOST2]) * rel), g2_d: 0.0, co: f(db(v[sim.p.COCHANNEL]) * rel), co_f: 0.0,
+        agc: 0.1, det: v[sim.p.DET_KIND].to_u32(), tv_comb: v[sim.p.TV_COMB].to_u32(), contrast: f(v[sim.p.CONTRAST]), bright: f(v[sim.p.BRIGHT]), color: f(v[sim.p.COLOR]), tint: f(v[sim.p.TINT] * deg), killer: f(v[sim.p.KILLER] * 0.01),
+        afc_p: 0.2, afc_i: 0.02, h_free: 910.0, v_free: 276.0, apc_p: 0.05, apc_i: 0.001, slice: f(v[sim.p.SYNC_SLICE] * 0.01), slew: 100.0,
+        hv_set: f(if v[sim.p.POWER] > 0.5 && set.on > 0.4 { v[sim.p.HV_SET] * std.num.min(warm * 1.12, 1.0) * v[sim.p.HDRIVE] } else { 0.0 }), hv_r: f(v[sim.p.HV_R]), hv_c: f(v[sim.p.HV_C]), abl: f(v[sim.p.ABL]), width: f(v[sim.p.WIDTH] * std.num.min(warm * 1.1, 1.0)), height: f(v[sim.p.HEIGHT] * std.num.min(warm * 1.1, 1.0)), hpos: f(v[sim.p.HPOS] * 0.02), vpos: f(v[sim.p.VPOS] * 0.02),
+        pin: f(v[sim.p.PINCUSH] + t.pin), hdrive: f(v[sim.p.HDRIVE]), vdrive: f(v[sim.p.VDRIVE]), scan_on: f(set.scan), hv_nom: f(t.hv), ripple: f(v[sim.p.B_RIPPLE] / 120.0), power: f(v[sim.p.POWER]), gas: f(v[sim.p.GUN_NOISE] * 0.01),
+        kr: f(t.peak * v[sim.p.EMISSION_R] * 0.01 * wh_r), kg: f(t.peak * v[sim.p.EMISSION_G] * 0.01 * wh_g), kb: f(t.peak * v[sim.p.EMISSION_B] * 0.01 * wh_b), mr: f(em * v[sim.p.EMISSION_R] * 0.01 * wh_r), mg: f(em * v[sim.p.EMISSION_G] * 0.01 * wh_g), mb: f(em * v[sim.p.EMISSION_B] * 0.01 * wh_b), cut: f((v[sim.p.G2] - 450.0) / 3.0), vamp: 100.0,
+        w: f(t.w), h: f(t.h), rx: f(t.rx), ry: f(t.ry), reach: f(t.throw), sep: f(t.sep), delta: f(t.delta), mask: t.mask.to_u32(),
+        pitch: f(v[sim.p.PITCH] * 0.001), open: f(v[sim.p.MASK_OPEN] * 0.01), spot: f(t.spot), blow: f(t.blow), phos: t.phos.to_u32(), ah: 0.0, av: 0.0, dome: f(v[sim.p.MASK_TEMP_K] * 1e-6),
+        mask_mag: f(v[sim.p.MASK_MAG] * 1e-4), shield: f(1.0 / v[sim.p.SHIELD_MAG]), ex: f(earth * 0.4 * std.f64.sin(ea)), ey: f(-earth * 0.9), ez: f(earth * 0.4 * std.f64.cos(ea)), q4x: f(v[sim.p.CONV_4] * std.f64.cos(four)), q4y: f(v[sim.p.CONV_4] * std.f64.sin(four)), q6: f(v[sim.p.CONV_6]),
+        d2x: f(v[sim.p.CONV_2] * std.f64.cos(two)), d2y: f(v[sim.p.CONV_2] * std.f64.sin(two)), yrot: f(v[sim.p.YOKE_ROT] * deg), yz: f(v[sim.p.YOKE_Z] * 0.001), focus: f(v[sim.p.FOCUS]), gauss: f(set.gauss * v[sim.p.DEGAUSS]), gauss_ph: f(set.gauss_ph), dt: 0.0167,
+        decay: f(v[sim.p.DECAY]), glass_t: f(v[sim.p.GLASS_T] * 0.001), glass_tr: f(v[sim.p.GLASS_TR] * 0.01), burn: f(v[sim.p.BURN]), room: f(v[sim.p.ROOM]), exposure: f(std.f64.pow(2.0, v[sim.p.EXPOSURE])), beam_a: 0, beam_n: 0,
+        peak: f(t.peak), see: 1.0, nom: 0, res_w: 3840, res_h: 2880, comb_d: 910, rnd: 0, gain: 1.0
+    }
+}

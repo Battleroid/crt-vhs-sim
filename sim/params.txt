@@ -1,0 +1,173 @@
+# key | group | label | unit | min | max | default | choices
+std|source|TV standard||0|1|0|NTSC,PAL
+src|source|Program||0|1|0|Test pattern,Media
+pattern|source|Test pattern||0|7|0|Color bars,Multiburst,Crosshatch,Moving scene,White field,Black field,Pulse and bar,Zone plate
+enc_y_bw|source|Encoder luma bandwidth|MHz|1|6|4.2
+enc_c_bw|source|Encoder chroma bandwidth|MHz|0.2|2|1.0
+# deck
+vcr_in|vcr_electronics|Deck input||0|1|0|Line in,Tuner
+vcr_link|vcr_electronics|Deck to TV link||0|3|0|Composite,S-Video,RF channel 3,None (antenna to TV)
+rec_speed|vcr_electronics|Record speed||0|2|0|SP,LP,EP
+rec_y|vcr_electronics|Luma FM record field|Oe|0|6000|2400
+rec_c|vcr_electronics|Chroma record field|Oe|0|2500|420
+rec_white_clip|vcr_electronics|White clip|%|110|250|160
+rec_dark_clip|vcr_electronics|Dark clip|%|0|150|55
+rec_y_bw|vcr_electronics|Record luma bandwidth|MHz|1|5|3.2
+pb_y_bw|vcr_electronics|Playback luma bandwidth|MHz|1|5|3.1
+pb_c_bw|vcr_electronics|Playback chroma bandwidth|kHz|100|900|450
+doc_level|vcr_electronics|Dropout compensator threshold|%|0|60|14
+vcr_comb|vcr_electronics|Chroma crosstalk comb||0|1|1|Off,On
+vcr_sharp|vcr_electronics|Playback sharpness|dB|-6|12|2
+vcr_preamp_nf|vcr_electronics|Head preamp noise|nV/rtHz|0|10|0.7
+vcr_apc|vcr_electronics|Color phase loop bandwidth|Hz|10|3000|500
+switch_pt|vcr_electronics|Head switch point|lines|0|15|6.5
+# heads
+head_gap|heads|Playback head gap|um|0.1|1.5|0.3
+rec_gap|heads|Record head gap|um|0.1|2|0.45
+head_w_a|heads|Head A width|um|10|100|58
+head_w_b|heads|Head B width|um|10|100|58
+head_az|heads|Head azimuth|deg|0|15|6
+head_az_err|heads|Azimuth error|deg|-3|3|0
+head_wear|heads|Head wear (spacing)|um|0|1|0.02
+clog_a|heads|Head A clog|um|0|5|0
+clog_b|heads|Head B clog|um|0|5|0
+head_l|heads|Head inductance|uH|0.2|5|1.6
+head_c|heads|Head and preamp capacitance|pF|10|300|60
+head_r|heads|Damping resistance|ohm|50|5000|700
+dihedral|heads|Head dihedral error|us|-5|5|0
+# transport
+tracking|transport|Tracking control|um|-60|60|0
+guide_in|transport|Entry guide height|um|-60|60|0
+guide_out|transport|Exit guide height|um|-60|60|0
+drum_err|transport|Drum bearing roughness|us|0|10|0.15
+drum_bw|transport|Drum servo bandwidth|Hz|0.2|20|3
+cap_bw|transport|Capstan servo bandwidth|Hz|0.1|20|2
+capstan_ecc|transport|Capstan eccentricity|um|0|60|1.5
+pinch_force|transport|Pinch roller force|N|0|20|10
+back_tension|transport|Back tension|N|0.05|1|0.30
+reel_drag|transport|Supply reel drag variation|%|0|100|5
+play_speed|transport|Transport speed|x|-21|21|1
+servo_lock|transport|Servo||0|1|1|Off,On
+# tape
+coercivity|tape|Tape coercivity|Oe|250|1600|700
+squareness|tape|Squareness||0.5|0.98|0.82
+tape_noise|tape|Particle noise|dB|-70|-10|-42
+debris|tape|Debris density|1/cm2|0|400|1
+debris_h|tape|Debris height|um|0.1|10|1.8
+stretch|tape|Tape stretch|ppm|-1500|1500|0
+crease|tape|Edge crease depth|um|0|20|0
+crease_pos|tape|Crease position across tape|%|0|100|12
+tape_heat|tape|Thermal demagnetization|%|0|100|0
+tape_mold|tape|Mold patches|um|0|10|0
+# cables: 1 source to deck, 2 deck to TV
+c1_type|cable|Source cable||0|4|0|Thin composite,Good composite,RG-59,RG-6,300 ohm twin lead
+c1_len|cable|Source cable length|m|0.2|100|1.5
+c1_term|cable|Deck termination|ohm|10|100000|75
+c1_contact|cable|Source plug contact resistance|ohm|0|2000|0.05
+c1_shield|cable|Source cable shield damage|%|0|100|0
+c1_plug|cable|Source plug seated||0|1|1|Out,In
+c2_type|cable|TV cable||0|4|0|Thin composite,Good composite,RG-59,RG-6,300 ohm twin lead
+c2_len|cable|TV cable length|m|0.2|100|1.5
+c2_term|cable|TV termination|ohm|10|100000|75
+c2_contact|cable|TV plug contact resistance|ohm|0|2000|0.05
+c2_shield|cable|TV cable shield damage|%|0|100|0
+c2_plug|cable|TV plug seated||0|1|1|Out,In
+ground_loop|cable|Ground loop voltage|mV|0|500|0
+# RF
+tx_level|antenna|Signal field at antenna|dBuV/m|0|100|66
+ant_az|antenna|Antenna aim|deg|-180|180|0
+ant_len|antenna|Antenna element length|cm|10|150|75
+ant_kind|antenna|Antenna||0|2|0|Rabbit ears,Yagi,Bare wire
+ghost1|antenna|Reflection 1 level|dB|-60|0|-60
+ghost1_us|antenna|Reflection 1 delay|us|0|8|1.6
+ghost2|antenna|Reflection 2 level|dB|-60|0|-60
+ghost2_us|antenna|Reflection 2 delay|us|0|8|4.1
+cochannel|antenna|Co-channel station|dB|-70|0|-70
+cochannel_off|antenna|Co-channel offset|kHz|-30|30|10
+fine_tune|tuner|Fine tuning|kHz|-2000|2000|0
+tuner_nf|tuner|Tuner noise figure|dB|1|25|7
+agc_bw|tuner|AGC bandwidth|Hz|1|2000|60
+det_kind|tuner|Video detector||0|1|0|Synchronous,Envelope
+# TV
+tv_input|decoder|TV input||0|1|0|Line in,Tuner
+tv_comb|decoder|Y/C separation||0|2|0|Notch,2-line comb,3-line comb
+contrast|decoder|Contrast||0|2|1
+bright|decoder|Brightness||-0.5|0.5|0
+color|decoder|Color||0|3|1
+tint|decoder|Tint|deg|-90|90|0
+sharp|decoder|Sharpness|dB|-6|12|2
+killer|decoder|Color killer level|%|0|50|6
+hhold|decoder|Horizontal hold|Hz|-1500|1500|0
+vhold|decoder|Vertical hold|Hz|-12|6|-3
+afc_bw|decoder|Horizontal AFC bandwidth|Hz|20|3000|450
+apc_bw|decoder|Burst loop bandwidth|Hz|5|2000|120
+sync_slice|decoder|Sync slice level|%|10|90|50
+vid_bw|decoder|Video amplifier bandwidth|MHz|1|20|7
+vid_slew|decoder|Video amplifier slew|V/us|50|5000|2500
+# supply
+power|supply|TV power||0|1|1|Off,On
+hv_set|supply|Anode supply set point|kV|8|32|25
+hv_r|supply|Anode supply resistance|Mohm|0|20|1.6
+hv_c|supply|Bulb capacitance|nF|0.2|5|2
+abl|supply|Beam current limit|mA|0.1|4|1.1
+mains|supply|Mains voltage|V|60|140|120
+b_ripple|supply|Supply ripple (dry capacitor)|V|0|30|0.05
+width|supply|Raster width||0|1.6|1.06
+height|supply|Raster height||0|1.6|1.06
+hpos|supply|Horizontal position|%|-20|20|0
+vpos|supply|Vertical position|%|-20|20|0
+pincush|supply|Pincushion correction||-0.3|0.3|0
+hdrive|supply|Horizontal output||0|1|1|Failed,Running
+vdrive|supply|Vertical output||0|1|1|Failed,Running
+# gun
+heater|gun|Heater voltage|V|0|9|6.3
+emission_r|gun|Red cathode emission|%|0|150|100
+emission_g|gun|Green cathode emission|%|0|150|100
+emission_b|gun|Blue cathode emission|%|0|150|100
+g2|gun|Screen grid G2|V|100|900|450
+focus|gun|Focus voltage error|V|-1200|1200|0
+gun_noise|gun|Gas (ion) content|%|0|100|0
+conv_4|yoke|4-pole ring strength|G|-3|3|0
+conv_4a|yoke|4-pole ring angle|deg|0|90|0
+conv_6|yoke|6-pole ring strength|G|-3|3|0
+conv_2|yoke|Purity ring strength|G|-3|3|0
+conv_2a|yoke|Purity ring angle|deg|0|180|0
+conv_dyn|yoke|Dynamic convergence drive|%|0|200|100
+yoke_rot|yoke|Yoke rotation|deg|-15|15|0
+yoke_z|yoke|Yoke position|mm|-12|12|0
+# tube
+tube|tube|Tube||0|6|0|Slot mask 20 in,Aperture grille 20 in,Studio monitor 14 in,Delta gun 1965,Portable 9 in,White P4 monochrome,Green P31 terminal
+pitch|mask|Mask pitch|mm|0.15|1.2|0.62
+mask_open|mask|Mask aperture|%|5|60|21
+mask_temp_k|mask|Mask expansion|ppm/K|0|20|12
+mask_mag|mask|Mask retained field|G|0|10|3
+shield_mag|mask|Magnetic shield factor||1|100|12
+decay|tube|Phosphor decay scale||0.1|50|1
+burn|tube|Phosphor burn rate|x|0|100000|1
+glass_t|tube|Face glass thickness|mm|3|20|12
+glass_tr|tube|Face glass transmission|%|20|95|52
+# interference (levels at the source; distance is from the bench position)
+i_dimmer|interference|Lamp dimmer|%|0|100|0
+i_drill|interference|Drill speed|%|0|100|0
+i_smps|interference|Switching supply|W|0|300|0
+i_cb|interference|CB transmitter|W|0|50|0
+i_gsm|interference|GSM phone|W|0|2|0
+i_mw|interference|Microwave oven leak|mW/cm2|0|50|0
+i_storm|interference|Lightning rate|1/min|0|600|0
+i_tv2|interference|Second TV oscillator|%|0|100|0
+i_earth|interference|Earth field|uT|0|100|50
+i_earth_az|interference|TV facing|deg|0|360|0
+magnet|interference|Hand magnet moment|A m2|0|10|1.5
+ring|interference|Ring magnet moment|A m2|0|10|3
+speaker|interference|Speaker magnet moment|A m2|0|10|2.5
+i_wand|interference|Hand degauss coil|A m2|0|60|0
+degauss|interference|Built-in degauss coil|A-turns|0|2000|900
+# audio
+a_volume|audio|Volume||0|1|0.5
+a_track|audio|Sound track||0|1|0|Linear,Hi-Fi
+a_bias|audio|Audio bias|%|0|200|100
+a_machine|audio|Machine sounds||0|1|0.35
+# room
+room|cabinet|Room light|lux|0|2000|60
+shutter|cabinet|Exposure time (eye about 14)|ms|0|100|14
+exposure|cabinet|Camera exposure|EV|-6|6|0.8

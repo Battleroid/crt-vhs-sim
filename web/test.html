@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>checks</title><script type="module">
+import { openSim, openGpu } from './gpu.js';
+try {
+  const sim = await openSim(), g = await openGpu(sim, { seconds: 20 }); globalThis.g = g;
+  globalThis.go = async (fields) => { for (let i = 0; i < fields; i++) { g.frame(0, 1); if (i % 20 === 19) await g.device.queue.onSubmittedWorkDone(); } await g.device.queue.onSubmittedWorkDone(); return g.faults; };
+  globalThis.snap = async (w = 1280, h = 960) => { const t = g.device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: 0x11 }); g.flat(t.createView(), true); const row = Math.ceil(w / 64) * 256, b = g.device.createBuffer({ size: row * h, usage: 9 }), c = g.device.createCommandEncoder(); c.copyTextureToBuffer({ texture: t }, { buffer: b, bytesPerRow: row }, [w, h]); g.device.queue.submit([c.finish()]); await b.mapAsync(1); const s = new Uint8Array(b.getMappedRange()), o = new ImageData(w, h); for (let y = 0; y < h; y++) o.data.set(s.subarray(y * row, y * row + w * 4), y * w * 4); const k = document.createElement('canvas'); k.width = w; k.height = h; k.getContext('2d').putImageData(o, 0, 0); return k.toDataURL(); };
+  globalThis.shot = async (draw, w, h, bgr) => { const t = g.device.createTexture({ size: [w, h], format: bgr ? g.format : 'rgba8unorm', usage: 0x11 }); draw(t.createView()); const row = Math.ceil(w / 64) * 256, b = g.device.createBuffer({ size: row * h, usage: 9 }), c = g.device.createCommandEncoder(); c.copyTextureToBuffer({ texture: t }, { buffer: b, bytesPerRow: row }, [w, h]); g.device.queue.submit([c.finish()]); await b.mapAsync(1); const s = new Uint8Array(b.getMappedRange()), o = new ImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const p = y * row + x * 4, q = (y * w + x) * 4, f = bgr && g.format[0] === 'b'; o.data[q] = s[p + (f ? 2 : 0)]; o.data[q + 1] = s[p + 1]; o.data[q + 2] = s[p + (f ? 0 : 2)]; o.data[q + 3] = 255; } const k = document.createElement('canvas'); k.width = w; k.height = h; k.getContext('2d').putImageData(o, 0, 0); return k.toDataURL(); };
+  globalThis.bench = async (o = {}, w = 1600, h = 1000) => { const { Scene } = await import('./scene.js'); let s = globalThis.sc; if (!s) { s = globalThis.sc = new Scene(g, { width: w, height: h }); await s.load(); } if (s.tube !== g.get('tube')) await s.setTube(g.get('tube')); Object.assign(s, o); s.ropes(); s.canvas = { width: w, height: h }; for (let i = 0; i < 60; i++) s.frame(1 / 60, 1, g.look()); return shot((v) => s.draw(v, w, h, 1), w, h, true); };
+  globalThis.up = 'ok';
+} catch (e) { globalThis.up = String(e?.stack ?? e); }
+</script>
+<script>
+// Shorthand for the checks.
+const set = (o) => { for (const [k, v] of Object.entries(o)) g.set(k, v); };
+async function rec(n = 60, o = {}) { set(o); g.sim.x.cv_seek(g.h, 0); g.deck(2); await go(106 + n); g.deck(0); }
+async function play(n = 50, o = {}, at = 12) { set(o); g.sim.x.cv_seek(g.h, at); g.deck(1); await go(n); }
+const stat = (a) => { let m = 0, s = 0; for (const v of a) { m += v; s += v * v; } m /= a.length; return [m, Math.sqrt(Math.max(s / a.length - m * m, 0))]; };
+</script>
+<script>
+/** One line of a channel by its number in the frame, from the last frame that is whole. */
+async function line(ch, ln, k = 910) { const S = g.S; const n = (S[0] - S[2] - S[3] + ln * S[7]) >>> 0; return g.chan(ch, (g.ready - n) >>> 0, k); }
+const X0 = 134.6, X1 = 888.5, xs = (u) => Math.round(X0 + (X1 - X0) * u);
+const part = (a, u, w = 0.02) => a.slice(xs(u - w), xs(u + w));
+const dB = (x) => +(20 * Math.log10(x)).toFixed(2);
+async function env() { return stat(await g.chan(37, 40000, 16384))[0]; }
+</script>
+<script>
+/** One line of a channel as the deck's (slot 0) or the TV's (1) own oscillators find it: `k` lines after its vertical reset. */
+async function pline(ch, k, slot = 0) { const L = await g.read('L', slot * 32768, 16640), u = new Uint32Array(L.buffer), ln = u[5]; for (let q = 300; q < 900; q++) { const o = 256 + ((ln - q) & 1023) * 16; if (Math.abs(L[o + 3] - k) < .4) return g.chan(ch, (g.ready - u[o]) >>> 0, 910); } throw new Error('no such line'); }
+</script>

@@ -1,0 +1,365 @@
+namespace sim.audio
+// Sound, one sample at a time, in the audio thread. The same tape, head and air as the picture: a linear track along the tape's edge,
+// two FM carriers under the picture, the sound carrier of a channel, and what the machines themselves make in the room.
+pub const TAU: f64 = 6.283185307179586
+pub const RATE: f64 = 48000.0 // of the store on the tape, at the speed of recording
+const OVER: u64 = 8 // FM runs this many times faster
+const TAPS: u64 = 48
+pub const LINES: u64 = 262
+
+// What the page tells, some 60 times a second.
+pub const X: u64 = 0        // the tape's place, tracks
+pub const SPEED: u64 = 1
+pub const LOAD: u64 = 2
+pub const MODE: u64 = 3
+pub const KIND: u64 = 4     // 0 SP, 1 LP, 2 EP; 9 blank
+pub const GAUSS: u64 = 5
+pub const SCAN: u64 = 6
+pub const BEAM: u64 = 7     // mA
+pub const ACROSS0: u64 = 8  // um off the track at the start, middle and end of the scan
+pub const ACROSS1: u64 = 9
+pub const ACROSS2: u64 = 10
+pub const LIFT: u64 = 11    // um
+pub const PITCH: u64 = 12
+pub const RF: u64 = 13      // of a strong station
+pub const RFN: u64 = 14
+pub const TEN: u64 = 15
+pub const SLOW: u64 = 16    // how fast time goes
+pub const SAYS: u64 = 17
+
+pub struct Fm { ph: f64, z_re: f64, z_im: f64, lp1: f64, lp2: f64, de: f64, env: f64, cenv: f64, rng: u64 }
+fn fm(seed: u64) -> Fm { Fm { ph: 0.0, z_re: 1.0, z_im: 0.0, lp1: 0.0, lp2: 0.0, de: 0.0, env: 0.001, cenv: 0.001, rng: seed } }
+pub struct Ear {
+    pub sr: f64, pub v: Vec<f64>, pub st: Vec<f64>, pub lum: Vec<f32>, pub near: Vec<f64>
+    lin: Vec<f32>, hl: Vec<f32>, hr: Vec<f32>, fir: Vec<f32>, hist: Vec<f32>, at: u64
+    pub pos: f64, pub err: f64, wpos: f64, sp: f64, rng: u64, stale: bool, loss: f64
+    l: Fm, r: Fm, air: Fm
+    field: f64, head: u64, jump: f64, dc: f64, rec_lp: f64
+    whine: f64, hum: f64, drum: f64, cap: f64, drill: f64, gsm: f64, dim: f64
+    n1: f64, n2: f64, n3: f64, click: f64, click_ph: f64, click_hz: f64, was_mode: f64, was_scan: f64, was_load: f64, was_power: f64, moving: f64
+    hp1: f64, hp2: f64, lo1: f64, lo2: f64, lvl: f64, clock: f64
+}
+pub fn open(sr: f64, tracks: u64) -> Ear {
+    let n: u64 = (tracks.to_f64() * RATE / 59.94).to_u64() + 64
+    Ear {
+        sr: sr, v: sim.p.defaults(), st: Vec.filled<f64>(SAYS, 0.0), lum: Vec.filled<f32>(LINES, 0.0), near: Vec.filled<f64>(8, 0.0)
+        lin: Vec.filled<f32>(n, 0.0), hl: Vec.filled<f32>(n, 0.0), hr: Vec.filled<f32>(n, 0.0), fir: Vec.filled<f32>(TAPS, 0.0), hist: Vec.filled<f32>(TAPS, 0.0), at: 0
+        pos: 0.0, err: 0.0, wpos: 0.0, sp: 0.0, rng: 88172645463325252, stale: true, loss: 1.0
+        l: fm(88172645463325252), r: fm(1234567891011121), air: fm(9876543210123457)
+        field: 0.0, head: 0, jump: 0.0, dc: 0.0, rec_lp: 0.0
+        whine: 0.0, hum: 0.0, drum: 0.0, cap: 0.0, drill: 0.0, gsm: 0.0, dim: 0.0
+        n1: 0.0, n2: 0.0, n3: 0.0, click: 0.0, click_ph: 0.0, click_hz: 300.0, was_mode: 0.0, was_scan: 0.0, was_load: 0.0, was_power: 1.0, moving: 0.0
+        hp1: 0.0, hp2: 0.0, lo1: 0.0, lo2: 0.0, lvl: 0.0, clock: 0.0
+    }
+}
+@overflow(wrap)
+fn rand(mut e: Ear) -> f64 {
+    let x: u64 = e.rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    e.rng = x
+    (x >> 12).to_f64() / 4503599627370496.0
+}
+fn noise(mut e: Ear) -> f64 { (rand(mut e) + rand(mut e) + rand(mut e) - 1.5) * 2.0 }
+@overflow(wrap)
+fn grain(mut f: Fm) -> f64 { // two uniform numbers from one draw
+    let x: u64 = f.rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    f.rng = x
+    ((x & 4294967295).to_f64() + (x >> 32).to_f64()) / 4294967296.0 - 1.0
+}
+fn wrap(x: f64) -> f64 { x - std.f64.floor(x) }
+
+/// What the coating keeps of a field `h` (1 is the coercivity) once it is gone: nothing much below, all of it well above.
+pub fn keep(h: f64, sq: f64) -> f64 {
+    let a: f64 = std.f64.abs(h)
+    let s: f64 = 0.35 / (1.05 - sq)
+    let u: f64 = (std.f64.tanh((a - 1.0) * s * 1.6) + std.f64.tanh(s * 1.6)) / (1.0 + std.f64.tanh(s * 1.6))
+    if h < 0.0 { -u } else { u }
+}
+/// Recording with a bias of `b` coercivities: the field swings about the sound as it leaves the gap, and half of it wins either way.
+pub fn record(x: f64, b: f64, sq: f64) -> f64 { 0.5 * (keep(x + b, sq) + keep(x - b, sq)) }
+
+/// The linear track's head: how far off, how wide its gap, at the wavelengths the tape's speed makes, and the deck's equalizer for SP or EP.
+fn losses(mut e: Ear) {
+    let k: u64 = std.num.clamp(e.st[KIND], 0.0, 2.0).to_u64()
+    let vel: f64 = if k == 0 { 33.35e-3 } else if k == 1 { 16.67e-3 } else { 11.12e-3 }
+    let c: f64 = e.v[sim.p.CREASE] * std.f64.exp(-std.f64.pow((e.v[sim.p.CREASE_POS] - 96.0) / 4.0, 2.0))
+    let d: f64 = (0.18 + e.v[sim.p.HEAD_WEAR] + c + e.v[sim.p.TAPE_MOLD] * 0.4) * 1e-6
+    let over: f64 = 0.35e-6 * std.f64.pow(e.v[sim.p.A_BIAS] * 0.01, 2.0) // a strong bias wipes the short waves as it writes them
+    let top: f64 = if k == 0 { 11000.0 } else if k == 1 { 7500.0 } else { 5500.0 }
+    let sr: f64 = e.sr
+    let one: f64 = 0.0
+    for i in 0..TAPS {
+        let s: f64 = 0.0
+        let n: f64 = i.to_f64() - (TAPS / 2).to_f64()
+        for q in 0..96u64 {
+            let hz: f64 = (q.to_f64() + 0.5) / 96.0 * sr * 0.5
+            let wl: f64 = vel / hz
+            let g: f64 = 3.14159265 * 1.1e-6 / wl
+            let gap: f64 = if g < 1e-4 { 1.0 } else { std.f64.abs(std.f64.sin(g) / g) }
+            let h: f64 = gap * std.f64.exp(-TAU * (d + over) / wl)
+            // The equalizer lifts what a good head on good tape would lose, up to its corner.
+            let eq: f64 = std.num.min(std.f64.exp(TAU * 0.5e-6 / wl), 5.0) / (1.0 + std.f64.pow(hz / top, 6.0))
+            s += h * eq * std.f64.cos(TAU * hz / sr * n)
+        }
+        let win: f64 = 0.5 + 0.5 * std.f64.cos(TAU * n / TAPS.to_f64())
+        e.fir[i] = (s / 96.0 * win).to_f32()
+    }
+    e.stale = false
+}
+pub fn place(mut e: Ear, x: f64) {
+    let off: f64 = x - e.pos
+    if std.f64.abs(off) > 6.0 { e.pos = x; e.err = 0.0 } else { e.err += (off - e.err) * 0.1 }
+}
+pub fn told(mut e: Ear) { e.stale = true }
+
+fn get(a: [f32], x: f64) -> f64 {
+    let f: f64 = std.f64.floor(x)
+    if f < 1.0 || f + 3.0 > a.len().to_f64() { return 0.0 }
+    let i: u64 = f.to_u64()
+    let u: f64 = x - f
+    let p: f64 = a[i - 1].to_f64()
+    let q: f64 = a[i].to_f64()
+    let r: f64 = a[i + 1].to_f64()
+    let s: f64 = a[i + 2].to_f64()
+    q + 0.5 * u * (r - p + u * (2.0 * p - 5.0 * q + 4.0 * r - s + u * (3.0 * (q - r) + s - p)))
+}
+/// One audio sample through a carrier: `x` in, swung by `dev` Hz at 1, `amp` strong in noise of `nz`, its phase pushed by `push` cycles.
+fn carry(sr: f64, mut f: Fm, x: f64, dev: f64, amp: f64, nz: f64, push: f64, hold: bool) -> f64 {
+    let fs: f64 = sr * OVER.to_f64()
+    let k: f64 = TAU * dev / fs
+    let sum: f64 = 0.0
+    for i in 0..OVER {
+        f.ph += k * x + TAU * push / OVER.to_f64()
+        if f.ph > TAU { f.ph -= TAU }
+        if f.ph < -TAU { f.ph += TAU }
+        let re: f64 = amp * std.f64.cos(f.ph) + nz * grain(mut f) * 2.4
+        let im: f64 = amp * std.f64.sin(f.ph) + nz * grain(mut f) * 2.4
+        let d: f64 = std.f64.atan2(im * f.z_re - re * f.z_im, re * f.z_re + im * f.z_im) / k
+        // A deck holds the last value over the few microseconds in which it changes heads.
+        if hold && i < 3 { d = f.lp1 }
+        f.z_re = re
+        f.z_im = im
+        f.lp1 += (d - f.lp1) * 0.45
+        f.lp2 += (f.lp1 - f.lp2) * 0.45
+        sum += f.lp2
+    }
+    sum / OVER.to_f64()
+}
+fn clamp1(x: f64) -> f64 { std.num.clamp(x, -1.2, 1.2) }
+
+/// What a source does to a wire at a place, in volts of sound: the bursts, the pulses, the brushes.
+fn pickup(mut e: Ear, shield: f64) -> f64 {
+    let g: f64 = if e.gsm < 0.125 { 1.0 } else { 0.0 } // a time slot of eight, 217 times a second
+    let s: f64 = e.near[2] * (g - 0.125) * 0.5
+    let p: f64 = wrap(e.dim)
+    s += e.near[0] * (if p < 0.03 { 1.0 - p / 0.03 } else { 0.0 }) * 0.6
+    s += e.near[1] * noise(mut e) * std.f64.abs(std.f64.sin(e.drill * TAU)) * 0.25
+    s += e.near[3] * std.f64.sin(TAU * e.whine * 0.0254) * 0.15 // the operator's voice, rectified
+    s += e.near[4] * std.f64.sin(e.hum * TAU) * 0.1
+    s * shield + e.v[sim.p.GROUND_LOOP] * 0.001 * (std.f64.sin(e.hum * TAU) + 0.3 * std.f64.sin(e.hum * TAU * 3.0))
+}
+
+/// The built-in program's sound: a tone for the bars, a small tune under the moving scene.
+pub fn program(pattern: f64, t: f64, right: bool) -> f64 {
+    if pattern == 0.0 { return 0.25 * std.f64.sin(TAU * wrap(t * 1000.0)) }
+    if pattern != 3.0 { return 0.0 }
+    let notes: [f64; 32] = [0.0, 7.0, 12.0, 16.0, 19.0, 16.0, 12.0, 7.0, -3.0, 4.0, 9.0, 12.0, 16.0, 12.0, 9.0, 4.0, -7.0, 0.0, 5.0, 9.0, 12.0, 9.0, 5.0, 0.0, -5.0, 2.0, 7.0, 11.0, 14.0, 17.0, 14.0, 11.0]
+    let step: f64 = 0.21
+    let k: f64 = std.f64.floor(t / step)
+    let s: f64 = 0.0
+    for back in 0..5u64 {
+        let q: f64 = k - back.to_f64()
+        if q >= 0.0 {
+            let i: u64 = (q - 32.0 * std.f64.floor(q / 32.0)).to_u64()
+            let age: f64 = t - q * step
+            let hz: f64 = 220.0 * std.f64.pow(2.0, notes[i] / 12.0)
+            let pan: f64 = if (i % 2 == 0) == right { 0.6 } else { 1.0 }
+            let a: f64 = std.f64.exp(-age * 3.2) * (1.0 - std.f64.exp(-age * 400.0)) * pan
+            s += a * (std.f64.sin(TAU * wrap(hz * age)) + 0.35 * std.f64.sin(TAU * wrap(hz * 2.0 * age)) * std.f64.exp(-age * 5.0) + 0.12 * std.f64.sin(TAU * wrap(hz * 4.01 * age)) * std.f64.exp(-age * 12.0))
+        }
+    }
+    let bar: f64 = k - 8.0 * std.f64.floor(k / 8.0)
+    let root: f64 = notes[((k - bar) - 32.0 * std.f64.floor((k - bar) / 32.0)).to_u64()]
+    let ba: f64 = t - (k - bar) * step
+    s += 0.7 * std.f64.exp(-ba * 1.1) * (1.0 - std.f64.exp(-ba * 150.0)) * std.f64.sin(TAU * wrap(110.0 * std.f64.pow(2.0, root / 12.0) * ba))
+    s * 0.3
+}
+/// Writes a program's sound on the tape at once, as recording it would: for the tape that is in the deck when the page opens.
+pub fn dub(mut e: Ear, from: f64, tracks: f64, pattern: f64, sound: bool) {
+    let per: f64 = RATE / 59.94
+    let bias: f64 = e.v[sim.p.A_BIAS] * 0.01 * 700.0 / e.v[sim.p.COERCIVITY]
+    let a: u64 = std.num.max(from * per, 0.0).to_u64()
+    let b: u64 = std.num.min(((from + tracks) * per).to_u64(), e.lin.len())
+    for q in a..b {
+        let l: f64 = 0.0
+        let r: f64 = 0.0
+        if sound { l = program(pattern, (q - a).to_f64() / RATE, false); r = program(pattern, (q - a).to_f64() / RATE, true) }
+        lay(mut e, l, r, bias, q, q + 1)
+    }
+}
+fn lay(mut e: Ear, inl: f64, inr: f64, bias: f64, a: u64, b: u64) {
+    let m: f64 = record((inl + inr) * 0.15, bias, e.v[sim.p.SQUARENESS]) * 1.4
+    e.l.cenv += (std.f64.abs(inl) - e.l.cenv) * (if std.f64.abs(inl) > e.l.cenv { 0.01 } else { 0.0006 })
+    e.r.cenv += (std.f64.abs(inr) - e.r.cenv) * (if std.f64.abs(inr) > e.r.cenv { 0.01 } else { 0.0006 })
+    let hl: f64 = clamp1(inl / std.f64.sqrt(std.num.max(e.l.cenv, 0.0005)) * 0.8)
+    let hr: f64 = clamp1(inr / std.f64.sqrt(std.num.max(e.r.cenv, 0.0005)) * 0.8)
+    for z in a..b { e.lin[z] = m.to_f32(); e.hl[z] = hl.to_f32(); e.hr[z] = hr.to_f32() }
+}
+
+/// Fills `out` with `out.len() / 2` stereo samples from as many in.
+pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
+    if e.stale { losses(mut e) }
+    let n: u64 = out.len() / 2
+    let dt: f64 = 1.0 / e.sr
+    let slow: f64 = e.st[SLOW]
+    let mode: f64 = e.st[MODE]
+    let laced: bool = e.st[LOAD] > 0.98
+    let per: f64 = RATE / 59.94
+    let playing: bool = laced && (mode == 1.0 || mode == 3.0)
+    let rec: bool = laced && mode == 2.0
+    let hifi: bool = e.v[sim.p.A_TRACK] > 0.5
+    let link: f64 = e.v[sim.p.VCR_LINK]
+    let tuner: bool = e.v[sim.p.TV_INPUT] > 0.5
+    let own: bool = e.v[sim.p.SRC] < 0.5
+    let bias: f64 = e.v[sim.p.A_BIAS] * 0.01 * 700.0 / e.v[sim.p.COERCIVITY]
+    let hiss: f64 = std.f64.pow(10.0, (e.v[sim.p.TAPE_NOISE] - 4.0) / 20.0)
+    let blank: bool = e.st[KIND] > 8.0
+    let power: f64 = if e.v[sim.p.POWER] > 0.5 { e.st[SCAN] } else { 0.0 }
+    let mach: f64 = e.v[sim.p.A_MACHINE]
+    // Clicks: a relay, a solenoid, a cam at its end.
+    if e.was_power != e.v[sim.p.POWER] { e.click = 1.0; e.click_hz = 420.0; e.was_power = e.v[sim.p.POWER] }
+    if e.was_mode != mode { e.click = 0.7; e.click_hz = 190.0; e.was_mode = mode; e.sp = e.st[SPEED] * slow; e.pos = e.st[X]; e.err = 0.0 }
+    let moving: f64 = if std.f64.abs(e.st[LOAD] - e.was_load) > 1e-5 { 1.0 } else { 0.0 }
+    e.was_load = e.st[LOAD]
+    // The tape's place follows the picture's, by its speed: never in jumps unless the tape was moved by hand.
+    let sp_to: f64 = e.st[SPEED] * slow + std.num.clamp(e.err * 0.01, -0.003, 0.003) * (if laced { 1.0 } else { 0.0 })
+    for i in 0..n {
+        let inl: f64 = inp[i * 2].to_f64()
+        let inr: f64 = inp[i * 2 + 1].to_f64()
+        if own { inl = program(e.v[sim.p.PATTERN], e.clock, false); inr = program(e.v[sim.p.PATTERN], e.clock, true); e.clock += dt * slow }
+        let mono: f64 = 0.5 * (inl + inr)
+        e.sp += (sp_to - e.sp) * 0.002
+        e.pos += e.sp * 59.94 * dt
+        e.field += 59.94 * dt * slow
+        let sw: bool = false
+        if e.field >= 1.0 { e.field -= 1.0; e.head = 1 - e.head; sw = true; e.jump = rand(mut e) }
+        e.hum = wrap(e.hum + 60.0 * dt)
+        e.dim = wrap(e.dim + 120.0 * dt)
+        e.gsm = wrap(e.gsm + 216.7 * dt)
+        e.whine = wrap(e.whine + 15734.26 * dt)
+        let at: f64 = e.pos * per
+        let dl: f64 = mono
+        let dr: f64 = mono
+        if rec {
+            // The heads magnetize the tape as it goes by. The store has one place for each 1/48000 s of tape.
+            let a: f64 = std.f64.floor(e.wpos)
+            let b: f64 = std.f64.floor(at)
+            if b - a > 64.0 || b < a { a = b - 1.0 }
+            let top: f64 = (e.lin.len() - 1).to_f64()
+            lay(mut e, inl, inr, bias, std.num.clamp(a + 1.0, 0.0, top).to_u64(), std.num.clamp(b + 1.0, 0.0, top).to_u64())
+            e.wpos = at
+        }
+        if playing {
+            let w: f64 = std.num.min(std.f64.abs(e.sp) * 1.0, 3.0)
+            // Linear track: the head sees the change of the flux, the equalizer turns it back, and slow tape gives little.
+            let x: f64 = (if blank { 0.0 } else { get(e.lin, at) }) + hiss * noise(mut e)
+            e.at = (e.at + 1) % TAPS
+            e.hist[e.at] = (x * std.num.min(w, 1.5)).to_f32()
+            let s: f64 = 0.0
+            for j in 0..TAPS { s += e.hist[(e.at + TAPS - j) % TAPS].to_f64() * e.fir[j].to_f64() }
+            dl = s
+            dr = s
+            if hifi {
+                let u: f64 = e.field
+                let ac: f64 = if u < 0.5 { e.st[ACROSS0] + (e.st[ACROSS1] - e.st[ACROSS0]) * u * 2.0 } else { e.st[ACROSS1] + (e.st[ACROSS2] - e.st[ACROSS1]) * (u - 0.5) * 2.0 }
+                let p: f64 = std.num.max(e.st[PITCH], 10.0)
+                // Two tracks on, the same head's azimuth comes round again.
+                let c: f64 = ac - 2.0 * p * std.f64.floor(ac / (2.0 * p) + 0.5)
+                let cover: f64 = std.num.max(1.0 - std.f64.abs(c) / p, 0.0)
+                let clog: f64 = if e.head == 0 { e.v[sim.p.CLOG_A] } else { e.v[sim.p.CLOG_B] }
+                let gone: f64 = std.f64.exp(-TAU * (clog + e.v[sim.p.HEAD_WEAR] + e.st[LIFT]) / 3.9)
+                let amp: f64 = if blank { 0.0 } else { cover * gone }
+                let nz: f64 = 0.035 * (1.0 + hiss * 30.0)
+                let j: f64 = if sw { e.jump } else { 0.0 }
+                let gl: f64 = get(e.hl, at)
+                let gr: f64 = get(e.hr, at)
+                let sr: f64 = e.sr
+                let a: f64 = carry(sr, mut e.l, gl, 100e3, amp, nz, j, sw)
+                let b: f64 = carry(sr, mut e.r, gr, 100e3, amp, nz, j * 0.7, sw)
+                // The expander undoes the squeeze, and takes the noise under quiet sound down with it.
+                e.l.env += (std.f64.abs(a) - e.l.env) * (if std.f64.abs(a) > e.l.env { 0.01 } else { 0.0006 })
+                e.r.env += (std.f64.abs(b) - e.r.env) * (if std.f64.abs(b) > e.r.env { 0.01 } else { 0.0006 })
+                dl = a * std.num.min(e.l.env, 2.0) / 0.64
+                dr = b * std.num.min(e.r.env, 2.0) / 0.64
+            }
+        } else if e.v[sim.p.VCR_IN] > 0.5 && !rec { dl = mono; dr = mono }
+        // To the set: by wire, or on a carrier 4.5 MHz above the picture's, which leans on that one to be heard.
+        let tv: f64 = 0.5 * (dl + dr)
+        if tuner {
+            let direct: bool = link == 3.0
+            let src: f64 = if direct { mono } else if link == 2.0 { tv } else { 0.0 }
+            let amp: f64 = if direct { e.st[RF] * 0.35 } else if link == 2.0 { 0.8 } else { 0.0 }
+            if (direct && e.v[sim.p.C1_PLUG] < -1.0) { amp = 0.0 }
+            let ln: f64 = e.field * 262.5
+            let li: u64 = std.num.min(ln.to_u64(), LINES - 1)
+            let y: f64 = if ln < 9.0 { 1.0 } else { 0.2 + 0.5 * std.num.min(e.lum[li].to_f64() / 2.0, 1.0) }
+            // The picture's own carrier turns a little with its strength; the sound detector cannot tell that from sound.
+            let lean: f64 = if e.v[sim.p.DET_KIND] > 0.5 { 0.035 } else { 0.009 }
+            let push: f64 = (y - e.lvl) * lean
+            e.lvl = y
+            let detune: f64 = 1.0 / (1.0 + std.f64.pow(e.v[sim.p.FINE_TUNE] / 900.0, 4.0))
+            let nz: f64 = std.num.max(e.st[RFN] * 0.5, 0.004)
+            let sr: f64 = e.sr
+            tv = carry(sr, mut e.air, clamp1(src), 25e3, amp * detune, nz, push, false)
+        } else if link == 3.0 { tv = 0.0 }
+        let hand: f64 = if tuner { 0.03 } else { 0.05 + e.v[sim.p.C2_SHIELD] * 0.02 + (if e.v[sim.p.C2_PLUG] < 0.5 { 1.0 } else { 0.0 }) }
+        if !tuner && e.v[sim.p.C2_PLUG] < 0.5 { tv = std.f64.sin(e.hum * TAU) * 0.12 + 0.05 * std.f64.sin(e.hum * TAU * 3.0) } // a loose end hums
+        tv += pickup(mut e, hand)
+        tv += e.v[sim.p.B_RIPPLE] / 120.0 * std.f64.sin(e.dim * TAU) * 0.6
+        // Amplifier, then a small cone in a plastic box: nothing below 130 Hz, little above 9 kHz.
+        let vol: f64 = e.v[sim.p.A_VOLUME]
+        let a: f64 = std.f64.tanh(tv * vol * vol * 2.4) * power
+        e.hp1 += (a - e.hp1) * (1.0 - std.f64.exp(-TAU * 130.0 * dt))
+        let h1: f64 = a - e.hp1
+        e.hp2 += (h1 - e.hp2) * (1.0 - std.f64.exp(-TAU * 90.0 * dt))
+        let h2: f64 = h1 - e.hp2
+        e.lo1 += (h2 - e.lo1) * (1.0 - std.f64.exp(-TAU * 7800.0 * dt))
+        e.lo2 += (e.lo1 - e.lo2) * (1.0 - std.f64.exp(-TAU * 11000.0 * dt))
+        let cone: f64 = e.lo2 * 0.8
+
+        // The room. The flyback's core sings at the line rate, more so under load.
+        let m: f64 = 0.0
+        let wn: f64 = noise(mut e)
+        e.n1 += (wn - e.n1) * 0.03
+        e.n2 += (wn - e.n2) * 0.18
+        m += std.f64.sin(e.whine * TAU) * 0.006 * power * (0.6 + 0.5 * e.st[BEAM])
+        m += (std.f64.sin(e.hum * TAU * 2.0) * 0.6 + std.f64.sin(e.hum * TAU * 4.0) * 0.3) * 0.0025 * power
+        let g: f64 = std.f64.sin(e.hum * TAU)
+        m += e.st[GAUSS] * e.v[sim.p.DEGAUSS] / 900.0 * (g * std.f64.abs(g) + 0.5 * std.f64.sin(e.hum * TAU * 2.0) + 0.2 * std.f64.sin(e.hum * TAU * 6.0)) * 0.5
+        // The deck: a drum 30 turns a second beating the air, belts and gears.
+        let spin: f64 = if e.st[LOAD] > 0.02 { slow } else { 0.0 }
+        e.n3 += (spin - e.n3) * 0.00003
+        e.drum = wrap(e.drum + 29.97 * e.n3 * dt)
+        m += e.n3 * ((e.n2 - e.n1) * 0.035 * (1.0 + 0.4 * std.f64.sin(e.drum * TAU * 2.0)) + 0.006 * std.f64.sin(e.drum * TAU * 12.0) + 0.004 * std.f64.sin(e.drum * TAU * 24.0))
+        let run: f64 = std.f64.abs(if mode == 4.0 { 12.0 * e.v[sim.p.PLAY_SPEED] } else { e.sp })
+        e.cap = wrap(e.cap + (40.0 + run * 11.0) * dt * (if run > 0.01 { 1.0 } else { 0.0 }))
+        if run > 0.01 { m += (e.cap - 0.5) * 0.004 * std.num.min(run, 6.0) + e.n1 * 0.02 * std.num.min(run, 8.0) }
+        e.moving += (moving - e.moving) * 0.0004
+        m += e.moving * ((wrap(e.dim * 1.0) - 0.5) * 0.06 + std.f64.sin(e.dim * TAU * 7.0) * 0.03 + e.n2 * 0.05)
+        e.drill = wrap(e.drill + 260.0 * e.v[sim.p.I_DRILL] * 0.01 * dt)
+        if e.v[sim.p.I_DRILL] > 0.0 { m += e.v[sim.p.I_DRILL] * 0.01 * ((e.drill - 0.5) * 0.12 + 0.08 * std.f64.sin(e.drill * TAU * 6.0) + 0.06 * e.n2) }
+        if e.v[sim.p.I_DIMMER] > 1.0 && e.v[sim.p.I_DIMMER] < 99.0 { m += (if e.dim < 0.04 { 1.0 } else { 0.0 }) * 0.012 * std.f64.sin(3.14159 * e.v[sim.p.I_DIMMER] * 0.01) }
+        if e.v[sim.p.I_MW] > 0.0 { m += (std.f64.sin(e.hum * TAU * 2.0) + 0.4 * std.f64.sin(e.hum * TAU * 6.0) + e.n1 * 2.0) * 0.03 }
+        e.click *= 1.0 - 60.0 * dt
+        e.click_ph = wrap(e.click_ph + e.click_hz * dt)
+        m += e.click * e.click * (std.f64.sin(e.click_ph * TAU) + e.n2 * 1.5) * 0.35
+        let o: f64 = cone + m * mach * 1.6
+        out[i * 2] = std.num.clamp(o * 0.97, -1.0, 1.0).to_f32()
+        out[i * 2 + 1] = std.num.clamp(o * 1.0, -1.0, 1.0).to_f32()
+    }
+}

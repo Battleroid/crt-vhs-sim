@@ -1,0 +1,15 @@
+namespace game.api
+// What JavaScript calls. The game lives in a box with a number for a name.
+
+@export("bb_open") pub fn bb_open() -> u64 { std.hot.box_new<game.play.Game>(game.play.start()) }
+@export("bb_step") pub fn bb_step(h: u64, dt: f64, push: f64) {
+    let g: game.play.Game = std.hot.box_take<game.play.Game>(h)
+    game.play.step(mut g, dt, push)
+    std.hot.box_put<game.play.Game>(h, move g)
+}
+@export("bb_draw") pub fn bb_draw(h: u64, mut o: [f32]) -> u32 {
+    let g: game.play.Game = std.hot.box_take<game.play.Game>(h)
+    let n: u64 = game.play.draw(g, mut o)
+    std.hot.box_put<game.play.Game>(h, move g)
+    n.to_u32()
+}

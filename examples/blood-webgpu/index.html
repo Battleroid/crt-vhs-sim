@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Bat and ball, on tape</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111413; color: #dbe2df; font: 16px/1.4 system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: 1fr auto; justify-items: center; }
+  canvas { height: min(100vh - 56px, 75vw); aspect-ratio: 4 / 3; }
+  form { display: flex; gap: 20px; align-items: center; height: 56px; }
+  select { font: inherit; }
+</style>
+<canvas aria-label="The game"></canvas>
+<form><span>Left and right arrows move the bat.</span> <label>Look <select><option value="rental-tape">Rental tape</option><option value="new-tape">New tape</option></select></label></form>
+<script type="module">
+  import { Look } from './look.js';
+  try {
+    const adapter = await navigator.gpu?.requestAdapter(); if (!adapter) throw new Error('This needs WebGPU: open it in Chrome or Edge.');
+    const device = await adapter.requestDevice(), canvas = document.querySelector('canvas'), screen = canvas.getContext('webgpu'), format = navigator.gpu.getPreferredCanvasFormat(); screen.configure({ device, format });
+
+    // The game, in Blood.
+    const { instance: { exports: game } } = await WebAssembly.instantiate(await (await fetch('game.wasm')).arrayBuffer(), {}); game.__wasm_call_ctors?.();
+    const handle = game.bb_open(), MOST = 64, at = game.blood_alloc(MOST * 32, 16) >>> 0; let push = 0; const keys = { ArrowLeft: -1, ArrowRight: 1 };
+    addEventListener('keydown', (e) => { if (keys[e.key]) push = keys[e.key]; }); addEventListener('keyup', (e) => { if (keys[e.key] === push) push = 0; });
+
+    // How it draws: rectangles into a texture, the way it would to the screen.
+    const code = `struct R { at: vec4f, color: vec4f } @group(0) @binding(0) var<storage, read> r: array<R>; struct V { @builtin(position) p: vec4f, @location(0) c: vec4f }
+      @vertex fn vs(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> V { let q = array<vec2f, 6>(vec2f(0, 0), vec2f(1, 0), vec2f(0, 1), vec2f(0, 1), vec2f(1, 0), vec2f(1, 1))[i]; let p = (r[k].at.xy + q * r[k].at.zw) / vec2f(960, 720); return V(vec4f(p.x * 2 - 1, 1 - p.y * 2, 0, 1), r[k].color); }
+      @fragment fn fs(v: V) -> @location(0) vec4f { return v.c; }`, module = device.createShaderModule({ code });
+    const pipe = device.createRenderPipeline({ layout: 'auto', vertex: { module }, fragment: { module, targets: [{ format: 'rgba8unorm' }] } }), rects = device.createBuffer({ size: MOST * 32, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }), group = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: rects } }] });
+    const picture = device.createTexture({ size: [960, 720], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }).createView();
+
+    const pick = document.querySelector('select'), load = (n) => Look.load(device, `../looks/${n}/`, format); let look = await load(pick.value); pick.onchange = async () => { look = await load(pick.value); pick.blur(); };
+    let last = performance.now(), t = 0; const frame = (now) => {
+      const dt = Math.min(Math.max(now - last, 0) / 1000, .05); last = now; t += dt; game.bb_step(handle, dt, push); const n = game.bb_draw(handle, at, MOST * 8); device.queue.writeBuffer(rects, 0, game.memory.buffer, at, n * 32);
+      const w = Math.round(canvas.clientWidth * devicePixelRatio), h = Math.round(canvas.clientHeight * devicePixelRatio); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      const e = device.createCommandEncoder(), p = e.beginRenderPass({ colorAttachments: [{ view: picture, loadOp: 'clear', storeOp: 'store' }] }); p.setPipeline(pipe); p.setBindGroup(0, group); p.draw(6, n); p.end();
+      look.draw(e, picture, screen.getCurrentTexture().createView(), w, h, t); device.queue.submit([e.finish()]); requestAnimationFrame(frame);
+    }; requestAnimationFrame(frame); globalThis.up = 'ok';
+  } catch (e) { document.querySelector('form').textContent = e.message; globalThis.up = String(e); throw e; }
+</script>
+</html>
