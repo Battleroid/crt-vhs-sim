@@ -4,8 +4,8 @@ const el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement
 
 /** What to look at: a setup, a picture of it, and which few controls make sense there. */
 export const PICKS = [
-  ['clean', 'A good tape', 'New tape, good cable', ['wear', 'tracking', 'cable']],
-  ['rental', 'A worn-out rental', 'Rental tape, played 300 times', ['wear', 'tracking', 'cable']],
+  ['clean', 'A good tape', 'New tape, good cable', ['wear', 'tracking', 'cable', 'heads']],
+  ['rental', 'A worn-out rental', 'Rental tape, played 300 times', ['wear', 'tracking', 'cable', 'heads']],
   ['weak', 'Bad reception', 'Far from the transmitter', ['signal', 'aim'], { tx_level: 33 }],
   ['magnet', 'A magnet on the screen', 'Magnet on the glass', ['pull']],
   ['old', 'A color TV from 1965', 'Convergence drifted, 1965', ['colors', 'wear']],
@@ -31,21 +31,22 @@ export function easy(b) {
     r.oninput = () => { const u = +r.value; mine = true; for (const [q, a, z, from = 0] of set) put(q, a + (z - a) * Math.max(0, (u - from) / (1 - from))); mine = false; }; shows.push(() => { if (!mine) r.value = Math.max(0, Math.min(1, (get(p0[0]) - p0[1]) / (p0[2] - p0[1]))); }); return box;
   };
   const glow = () => { const s = el('div', { className: 'glow' }); s.setAttribute('role', 'radiogroup'); s.setAttribute('aria-label', 'Color of the letters'); for (const [v, name, c] of GLOW) { const e = el('button', {}, el('i'), name); e.firstChild.style.background = c; e.setAttribute('role', 'radio'); e.onclick = () => { put('phosphor', v); refresh(); }; shows.push(() => e.setAttribute('aria-checked', (get('phosphor') || 2) === v)); s.append(e); } return el('div', { className: 'ease' }, el('label', { textContent: 'Color of the letters' }), s); };
+  const heads = () => { const s = el('div', { className: 'seg' }); s.setAttribute('role', 'radiogroup'); s.setAttribute('aria-label', 'The deck has'); ['Two heads', 'Four heads'].forEach((name, v) => { const e = el('button', { textContent: name }); e.setAttribute('role', 'radio'); e.onclick = () => { put('heads', v); refresh(); }; shows.push(() => e.setAttribute('aria-checked', get('heads') === v)); s.append(e); }); return el('div', { className: 'ease' }, el('label', { textContent: 'The deck has' }), s, el('p', { textContent: 'Pause to see what the extra pair is for.' })); };
   const refresh = () => { for (const f of shows) f(); };
   const act = (t, f, on) => { const e = el('button', { textContent: t }); e.onclick = async () => { await f(e); refresh(); }; if (on) shows.push(() => { const v = on(); e.setAttribute('aria-pressed', !!v); if (typeof v === 'string') e.textContent = v; else if (v === false) e.textContent = t; }); return e; };
   function show() {
     shows = []; const pick = PICKS.find(([k]) => k === now), tiles = el('div', { className: 'tiles' }, ...PICKS.map(([k, name]) => { const e = el('button', {}, el('img', { src: `easy/${k}.jpg`, alt: '', width: 154, height: 104 }), name); e.setAttribute('aria-pressed', k === now); e.dataset.pick = k; e.onclick = () => choose(k); return e; }));
-    const frame = el('div', { className: 'framing' }); frame.dataset.id = 'easy'; const bits = pick[3].map((k) => (k === 'glow' ? glow() : slide(k))), mono = now === 'computer';
+    const frame = el('div', { className: 'framing' }); frame.dataset.id = 'easy'; const bits = pick[3].map((k) => (k === 'glow' ? glow() : k === 'heads' ? heads() : slide(k))), mono = now === 'computer';
     root.replaceChildren(el('header', {}, el('h1', { textContent: 'Pick something to look at' })), el('div', { className: 'body' }, tiles, frame,
       el('h2', { textContent: 'Make it better or worse' }), ...bits, slide('bright'), ...(mono ? [] : [slide('color')]), slide('volume'),
-      el('h2', { textContent: 'Do something' }), el('div', { className: 'acts' }, act('Sound on', () => b.sound(), () => (b.sounding() ? 'Sound off' : false)), act('Call the phone', () => b.phone(), () => (get('i_gsm') > 0 ? 'Hang up' : false)), act('Look closer', () => { near = !near; b.go(near ? 'Screen' : 'Bench'); }, () => (near ? 'Step back' : false)), ...(mono ? [] : [act('Play my own video', () => b.program('file'))]), act('Surprise me', surprise), act('Fix everything', () => choose(now))),
+      el('h2', { textContent: 'Do something' }), el('div', { className: 'acts' }, act('Sound on', () => b.sound(), () => (b.sounding() ? 'Sound off' : false)), act('Call the phone', () => b.phone(), () => (get('i_gsm') > 0 ? 'Hang up' : false)), ...(pick[3].includes('heads') ? [act('Pause', () => b.deck('pause'), () => (b.paused() ? 'Play' : false)), act('Copy the tape', () => b.copyTape())] : []), act('Look closer', () => { near = !near; b.go(near ? 'Screen' : 'Bench'); }, () => (near ? 'Step back' : false)), ...(mono ? [] : [act('Play my own video', () => b.program('file'))]), act('Surprise me', surprise), act('Fix everything', () => choose(now))),
       el('p', { textContent: mono ? 'Click the screen and type. Click anywhere else to stop.' : 'You can also grab things on the table and drag them: the magnets, the phone, the cable plugs.' })),
     el('footer', {}, el('button', { id: 'full', textContent: 'Show all the controls', onclick: () => mode(false) }))); b.framing(); refresh();
   }
   let near = false, busy = false, next = null; // picked while the last pick was still being set up
   async function choose(k, more) { if (busy) { next = [k, more]; return; } busy = true; root.setAttribute('aria-busy', true); now = k; show(); try { await b.setup(PICKS.find(([q]) => q === k)[2]); for (const [q, v] of Object.entries(PICKS.find(([p]) => p === k)[4] ?? {})) put(q, v); await more?.(); if (k === 'computer' || near) { near = true; b.go('Screen'); } } catch (e) { say(e.message); } finally { busy = false; root.removeAttribute('aria-busy'); refresh(); } if (next) { const n = next; next = null; return choose(...n); } if (k === 'computer') b.type(true); }
   /** Anything but the computer, with something gone wrong that was not wrong before. */
-  const surprise = () => { const r = Math.random, some = PICKS.filter(([k]) => k !== 'computer' && k !== now), [k, , , ks] = some[r() * some.length | 0]; return choose(k, () => { for (const q of ks) for (const [p, a, z, from = 0] of SLIDES[q][3]) { const u = .15 + r() * .6; put(p, a + (z - a) * Math.max(0, (u - from) / (1 - from))); } }); };
+  const surprise = () => { const r = Math.random, some = PICKS.filter(([k]) => k !== 'computer' && k !== now), [k, , , ks] = some[r() * some.length | 0]; return choose(k, () => { for (const q of ks) if (SLIDES[q]) for (const [p, a, z, from = 0] of SLIDES[q][3]) { const u = .15 + r() * .6; put(p, a + (z - a) * Math.max(0, (u - from) / (1 - from))); } }); };
   function mode(on) { document.body.classList.toggle('easy', on); try { localStorage.setItem('controls', on ? 'easy' : 'all'); } catch { /* then it is forgotten */ } if (on) { now ??= 'clean'; show(); } else b.full(); }
   return { mode, choose, refresh, get on() { return document.body.classList.contains('easy'); }, set now(k) { now = k; } };
 }

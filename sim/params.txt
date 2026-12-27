@@ -22,6 +22,8 @@ vcr_preamp_nf|vcr_electronics|Head preamp noise|nV/rtHz|0|10|0.7
 vcr_apc|vcr_electronics|Color phase loop bandwidth|Hz|10|3000|500
 switch_pt|vcr_electronics|Head switch point|lines|0|15|6.5
 # heads
+heads|heads|Heads on the drum||0|1|0|Two,Four
+head_w_ep|heads|EP head width (four heads)|um|10|60|30
 head_gap|heads|Playback head gap|um|0.1|1.5|0.3
 rec_gap|heads|Record head gap|um|0.1|2|0.45
 head_w_a|heads|Head A width|um|10|100|58

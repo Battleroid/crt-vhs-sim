@@ -105,6 +105,16 @@ namespace sim.api
     sim.audio.dub(mut e, from, tracks, pattern, sound > 0)
     std.hot.box_put<sim.audio.Ear>(h, move e)
 }
+@export("cv_ear_put") pub fn cv_ear_put(h: u64, from: f64, s: [f32]) {
+    let e: sim.audio.Ear = std.hot.box_take<sim.audio.Ear>(h)
+    sim.audio.put(mut e, from, s)
+    std.hot.box_put<sim.audio.Ear>(h, move e)
+}
+@export("cv_ear_copy") pub fn cv_ear_copy(h: u64, tracks: f64) {
+    let e: sim.audio.Ear = std.hot.box_take<sim.audio.Ear>(h)
+    sim.audio.copy(mut e, tracks, sim.mech.BEHIND)
+    std.hot.box_put<sim.audio.Ear>(h, move e)
+}
 @export("cv_ear_run") pub fn cv_ear_run(h: u64, inp: [f32], mut out: [f32]) {
     let e: sim.audio.Ear = std.hot.box_take<sim.audio.Ear>(h)
     sim.audio.run(mut e, inp, mut out)

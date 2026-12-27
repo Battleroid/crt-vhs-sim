@@ -50,7 +50,8 @@ pub struct Sim {
     d2x: f32, d2y: f32, yrot: f32, yz: f32, focus: f32, gauss: f32, gauss_ph: f32, dt: f32,
     decay: f32, glass_t: f32, glass_tr: f32, burn: f32, room: f32, exposure: f32, beam_a: u32, beam_n: u32,
     peak: f32, see: f32, nom: u32, res_w: u32, res_h: u32, comb_d: u32, rnd: u32, gain: f32,
-    seen_r: f32, seen_g: f32, seen_b: f32, wt_a: f32, tau_a: f32, wt_b: f32, tau_b: f32, phone: f32
+    seen_r: f32, seen_g: f32, seen_b: f32, wt_a: f32, tau_a: f32, wt_b: f32, tau_b: f32, phone: f32,
+    w2: f32, trick: u32, pad1: u32, pad2: u32
 }
 
 pub struct World {
@@ -225,6 +226,15 @@ pub fn block(mut w: World) {
     s.scan = (scan % 4294967296).to_u32()
     s.rec_track = w.t[T_SCANS + (scan % 8) * 8].to_u32()
     s.laced = w.deck.load.to_f32()
+    if w.deck.copying { s.rec_track = if w.deck.to < 1.0 { 4294967295u32 } else { (w.deck.to - 1.0).to_u32() } }
+    if v[sim.p.HEADS] > 0.5 {
+        // Four heads: a wide pair for SP and a narrow one for the slow speeds. On each side of the drum one of each sit together, and their
+        // azimuths are opposite. Off normal speed the deck listens to both and takes the louder.
+        let slow: bool = w.deck.play_kind > 0
+        s.w2 = v[if slow { sim.p.HEAD_W_A } else { sim.p.HEAD_W_EP }].to_f32()
+        if slow { s.wa = v[sim.p.HEAD_W_EP].to_f32(); s.wb = s.wa }
+        s.trick = if s.mode == 3 || s.mode == 1 && v[sim.p.PLAY_SPEED] != 1.0 { 1 } else { 0 }
+    }
     let hz: f64 = st.fs / st.line
     let wn: f64 = 6.2832 * v[sim.p.AFC_BW] / hz
     s.afc_p = std.num.min(1.4 * wn, 0.9).to_f32()
@@ -348,6 +358,7 @@ fn common(v: [f64], set: sim.tube.Set, things: [sim.noise.Thing]) -> Sim {
         d2x: f(v[sim.p.CONV_2] * std.f64.cos(two)), d2y: f(v[sim.p.CONV_2] * std.f64.sin(two)), yrot: f(v[sim.p.YOKE_ROT] * deg), yz: f(v[sim.p.YOKE_Z] * 0.001), focus: f(v[sim.p.FOCUS]), gauss: f(set.gauss * v[sim.p.DEGAUSS]), gauss_ph: f(set.gauss_ph), dt: 0.0167,
         decay: f(v[sim.p.DECAY]), glass_t: f(v[sim.p.GLASS_T] * 0.001), glass_tr: f(v[sim.p.GLASS_TR] * 0.01), burn: f(v[sim.p.BURN]), room: f(v[sim.p.ROOM]), exposure: f(std.f64.pow(2.0, v[sim.p.EXPOSURE])), beam_a: 0, beam_n: 0,
         peak: f(t.peak), see: 1.0, nom: 0, res_w: 3840, res_h: 2880, comb_d: 910, rnd: 0, gain: 1.0,
-        seen_r: f(ph[0]), seen_g: f(ph[1]), seen_b: f(ph[2]), wt_a: f(ph[3]), tau_a: f(ph[4]), wt_b: f(ph[5]), tau_b: f(ph[6]), phone: f(sim.noise.at_set(v, things))
+        seen_r: f(ph[0]), seen_g: f(ph[1]), seen_b: f(ph[2]), wt_a: f(ph[3]), tau_a: f(ph[4]), wt_b: f(ph[5]), tau_b: f(ph[6]), phone: f(sim.noise.at_set(v, things)),
+        w2: 0.0, trick: 0, pad1: 0, pad2: 0
     }
 }

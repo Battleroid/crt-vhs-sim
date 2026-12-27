@@ -117,7 +117,7 @@ fn mean(c: u32, a: u32, k: u32) -> f32 { var s = 0.0; for (var i = 0u; i < k; i+
   let h = W.a * LS; let end = W.start + W.count; var at = bitcast<u32>(L[h]); var fr = L[h + 1u]; var per = L[h + 2u]; var vp = L[h + 3u]; var vi = L[h + 4u]; var ln = bitcast<u32>(L[h + 5u]); var blk = L[h + 6u]; var amp = L[h + 9u];
   let nom = P.h_free; let tv = W.a == 1u; if (per < 100.0 || bitcast<i32>(end - at) > 900000 || bitcast<i32>(end - at) < -4000) { per = nom; at = W.start; fr = 0.0; amp = 0.2857; blk = 0.0; vp = 0.0; }
   if (P.block < 2u) { amp = 0.2857; }
-  let w = us(4.7); let iw = u32(w); let kp = select(0.35, P.afc_p, tv); let ki = select(0.03, P.afc_i, tv); let first = ln; var g = 0u;
+  let w = us(4.7); let iw = u32(w); let kp = select(0.35, P.afc_p, tv); let ki = select(0.03, P.afc_i, tv); let first = ln; var g = 0u; var cu = L[h + 17u];
   while (bitcast<i32>(end - at) > i32(2u * P.line_n) && g < 420u) {
     g++; let z = at; let lft = min(sums(W.a, z - 300u, z), w); let raw = sums(W.a, z + iw, z + iw + 290u); let e = select(min(raw, w) - lft, 0.0, raw > 120.0);
     let seen = sums(W.a, z, z + iw) > 0.7 * w;
@@ -128,10 +128,15 @@ fn mean(c: u32, a: u32, k: u32) -> f32 { var s = 0.0; for (var i = 0u; i < k; i+
     vi = vi * 0.45 + d1; if ((vi > 0.95 && vp > 0.7 * P.v_free) || vp >= P.v_free) { L[o + 4u] = 0.0; vp = 0.0; vi = 0.0; } vp += 0.5;
     vi = vi * 0.45 + d2; if ((vi > 0.95 && vp > 0.7 * P.v_free) || vp >= P.v_free) { L[o + 4u] = 0.5; vp = 0.0; vi = 0.0; } vp += 0.5;
     // Pulled to the set's own rate where there is nothing to follow.
-    per = clamp(per + ki * e + (nom - per) * 0.002, nom * 0.94, nom * 1.06); let nx = fr + per + kp * e; L[o + 2u] = nx - fr; let ip = floor(nx); at += u32(ip); fr = nx - ip; ln++;
+    per = clamp(per + ki * e + (nom - per) * 0.002, nom * 0.94, nom * 1.06); let nx = fr + per + kp * e; L[o + 2u] = nx - fr; let ip = floor(nx); 
+    if (!tv) { // The deck brings color back up by the lines it reads, 40 turns of the carrier to each: so off speed the hue holds
+      let df = P.fu * (f32(P.line_n) / per - 1.0); L[o + 13u] = cu; L[o + 14u] = df; cu = fract(cu + df * nx); }
+    at += u32(ip); fr = nx - ip; ln++;
   }
-  L[h] = bitcast<f32>(at); L[h + 1u] = fr; L[h + 2u] = per; L[h + 3u] = vp; L[h + 4u] = vi; L[h + 5u] = bitcast<f32>(ln); L[h + 6u] = blk; L[h + 9u] = amp; L[h + 10u] = bitcast<f32>(first); L[h + 11u] = bitcast<f32>(ln - first);
+  L[h] = bitcast<f32>(at); L[h + 1u] = fr; L[h + 2u] = per; L[h + 3u] = vp; L[h + 4u] = vi; L[h + 5u] = bitcast<f32>(ln); L[h + 6u] = blk; L[h + 9u] = amp; L[h + 10u] = bitcast<f32>(first); L[h + 11u] = bitcast<f32>(ln - first); L[h + 17u] = cu;
 }
+/// Color off the tape at n, on line o, with the tape's own speed taken out.
+fn steady(o: u32, n: u32) -> vec2f { return cmul(vec2f(rd(CI, n), rd(CQ, n)), cis(-TAU * fract(L[o + 13u] + L[o + 14u] * f32(bitcast<i32>(n - bitcast<u32>(L[o])))))); }
 fn us4(x: f32) -> u32 { return u32(us(x)); }
 @compute @workgroup_size(4) fn linemap(@builtin(global_invocation_id) id: vec3u) {
   let h = W.a * LS; if (id.x >= bitcast<u32>(L[h + 11u])) { return; } let ln = bitcast<u32>(L[h + 10u]) + id.x; let o = h + LH + (ln & 1023u) * 16u; let a = bitcast<u32>(L[o]); let k = u32(L[o + 1u] + L[o + 2u]);
@@ -140,12 +145,12 @@ fn us4(x: f32) -> u32 { return u32(us(x)); }
 // The burst of each line, against the crystal. c = 1: it is at baseband already, in CI and CQ.
 /// A playing deck steps its quarter turns by the sync it reads off the tape, so they fall where the recording's did, however late that comes.
 fn step_of(line: u32) -> f32 {
-  let r = bitcast<i32>(line * 2u - P.n80); let ln = u32(r + i32(P.line_n) + i32(P.frame_at) * 2 + i32(P.frame_n) * 2) / (P.line_n * 2u); let hd = under(line * 2u + P.line_n).scan & 1u;
+  let r = bitcast<i32>(line * 2u - P.n80); let ln = u32(r + i32(P.line_n) + i32(P.frame_at) * 2 + i32(P.frame_n) * 2) / (P.line_n * 2u); let hd = (under(line * 2u + P.line_n).scan & 1u) ^ select(0u, 1u, other(line * 2u + P.line_n));
   return f32((select(select(3u, 1u, hd == 0u), select(3u, 0u, hd == 0u), P.pal == 1u) * ln) & 3u) * 1.5707963;
 }
 @compute @workgroup_size(8) fn burst(@builtin(global_invocation_id) id: vec3u) {
   let h = W.a * LS; if (id.x >= bitcast<u32>(L[h + 11u])) { return; } let ln = bitcast<u32>(L[h + 10u]) + id.x; let o = h + LH + (ln & 1023u) * 16u; let a = bitcast<u32>(L[o]) + us4(5.45); var z = vec2f(0); let k = 32u;
-  for (var i = 0u; i < k; i++) { let n = a + i; if (W.c == 1u) { z += vec2f(rd(CI, n), rd(CQ, n)); } else { z += rd(W.b, n) * cis(-scph(n)) * 2.0; } }
+  for (var i = 0u; i < k; i++) { let n = a + i; if (W.c == 1u) { z += steady(o, n); } else { z += rd(W.b, n) * cis(-scph(n)) * 2.0; } }
   if (W.c == 1u) { let q = step_of(bitcast<u32>(L[o])); L[o + 7u] = q; z = cmul(z, cis(-q)); }
   L[o + 8u] = z.x / f32(k); L[o + 9u] = z.y / f32(k);
 }
@@ -162,8 +167,8 @@ fn step_of(line: u32) -> f32 {
 
 // ---------- The deck, recording ----------
 @compute @workgroup_size(256) fn recsplit(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= W.count) { return; } let n = W.start + id.x; let o = 2u * LS; let blk = L[o + 6u]; let g = 0.2857 / max(L[o + 9u], 0.03); wr(YS, n, (fir(IY, 36u, n) - blk) * g);
-  var z = vec2f(0); for (var k = 0u; k < 64u; k++) { let m = n + 32u - k; z += T[4u * FIR + k] * (rd(IY, m) + rd(IC, m)) * cis(-scph(m)); } z *= 2.0 * g; wr(RI, n, z.x); wr(RQ, n, z.y);
+  if (id.x >= W.count) { return; } let n = W.start + id.x; let o = 2u * LS; let blk = L[o + 6u]; let g = 0.2857 / max(L[o + 9u], 0.03); let iy = W.a; let ic = W.a + 1u; wr(YS, n, (fir(iy, 36u, n) - blk) * g);
+  var z = vec2f(0); for (var k = 0u; k < 64u; k++) { let m = n + 32u - k; z += T[4u * FIR + k] * (rd(iy, m) + rd(ic, m)) * cis(-scph(m)); } z *= 2.0 * g; wr(RI, n, z.x); wr(RQ, n, z.y);
 }
 @compute @workgroup_size(256) fn recfm(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= W.count) { return; } let n = W.start + id.x; let v = clamp(firl(YS, 3u, n), -0.2857 - P.dclip, -0.2857 + P.wclip); wr(FI, n, (P.fm0 + (v + 0.2857) * P.fmk) / P.fs);
@@ -225,11 +230,12 @@ fn bumps(al: f32, ac: f32) -> f32 {
 }
 fn vnoise(p: vec2f) -> f32 { let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f); let h = vec4f(u01(vh(i)), u01(vh(i + vec2f(1, 0))), u01(vh(i + vec2f(0, 1))), u01(vh(i + vec2f(1, 1)))); return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y); }
 fn vh(i: vec2f) -> u32 { return pcg((u32(i32(i.x)) * 7919u) ^ pcg(u32(i32(i.y)) + 3u)); }
-@compute @workgroup_size(256) fn pickup(@builtin(global_invocation_id) id: vec3u) {
+/// What a head gives at m. two: the other one on the same side of the drum, of the other azimuth.
+fn gapout(m: u32, two: bool) -> f32 {
   // The gap is a line across the tape, set at its azimuth. 32 pieces of it each pick up what is under them.
-  if (id.x >= W.count) { return; } let m = W.start + id.x; let a = under(m); let sc = SN + (a.scan % 8u) * 8u; let s = f32(a.q) / f32(P.n8); let hb = (a.scan & 1u) == 1u; let pit = max(T[sc + 7u], 5.0);
-  let wd = select(P.wa, P.wb, hb); let tn = select(P.az_a, P.az_b, hb); let across = T[sc + 1u] + T[sc + 2u] * s + knot(m, 0u); let k0 = i32(T[sc]);
-  let late = knot(m, 1u) + T[sc + 4u] * s + T[sc + 5u]; let uc = across / pit; var v = 0.0; let step = wd / 32.0;
+  let a = under(m); let sc = SN + (a.scan % 8u) * 8u; let s = f32(a.q) / f32(P.n8); let hb = ((a.scan & 1u) == 1u) != two; let pit = max(T[sc + 7u], 5.0);
+  let wd = select(select(P.wa, P.wb, hb), P.w2, two); let tn = select(P.az_a, P.az_b, hb); let across = T[sc + 1u] + T[sc + 2u] * s + knot(m, 0u); let k0 = i32(T[sc]);
+  /* neighboring tracks start one and a half lines apart in SP and half a line in EP, which with the half line between fields is whole: their lines fall in step. In LP a quarter is over, and a delay takes it up */ let late = knot(m, 1u) + T[sc + 4u] * s + T[sc + 5u] - select(0.0, fract(T[sc + 3u] / f32(P.line_n * 2u) + 0.5) * f32(P.line_n * 2u), two); let uc = across / pit; var v = 0.0; let step = wd / 32.0;
   for (var j = 0u; j < 32u; j++) {
     let w = across + (f32(j) - 15.5) * step; let kk = floor(w / pit + 0.5); let rem = w - kk * pit; let k = k0 + i32(kk); let ta = select(P.az_t, -P.az_t, ((k & 1) == 1));
     let x = late + (uc - kk) * T[sc + 3u] + ((w - across) * tn - rem * ta) / P.dxu; let i = floor(x); let f = x - i; let q = a.q + i32(i);
@@ -237,14 +243,21 @@ fn vh(i: vec2f) -> u32 { return pcg((u32(i32(i.x)) * 7919u) ^ pcg(u32(i32(i.y)) 
   }
   // The particles are where they are: the same place on the tape hisses the same each time.
   let spot = pcg((u32(k0 + i32(floor(uc + 0.5))) * 65537u) ^ pcg(u32(a.q + i32(late)))); let ns = gauss(spot).x * P.tnoise * sqrt(wd / 58.0) * 1.8;
-  wr8(PK8, m, (v / 32.0 * P.heat + ns) * wd / 58.0);
+  return (v / 32.0 * P.heat + ns) * wd / 58.0;
+}
+@compute @workgroup_size(256) fn pickup(@builtin(global_invocation_id) id: vec3u) { if (id.x >= W.count) { return; } let m = W.start + id.x; wr8(PK8, m, gapout(m, false)); if (P.trick == 1u) { wr8(PQ8, m, gapout(m, true)); } }
+@compute @workgroup_size(16) fn headenv(@builtin(global_invocation_id) id: vec3u) { // how loud each head of the pair is, by the 1024 samples
+  let c = (W.start >> 10u) - 1u + id.x; if (c >= ((W.start + W.count) >> 10u)) { return; } var a = 0.0; var b = 0.0; for (var i = 0u; i < 1024u; i += 5u) { let x = rd8(PK8, (c << 10u) + i); let y = rd8(PQ8, (c << 10u) + i); a += x * x; b += y * y; } let o = 6u * LS + LCH + (c & 2047u) * 4u; L[o] = a; L[o + 1u] = b;
+}
+@compute @workgroup_size(1) fn headpick() { // and which it takes: the one it has, until the other is clearly louder or the drum has turned to the next pair
+  let h = 6u * LS; var now = L[h + 16u] > 0.5; for (var c = (W.start >> 10u) - 1u; c < ((W.start + W.count) >> 10u); c++) { let o = h + LCH + (c & 2047u) * 4u; let a = L[o]; let b = L[o + 1u]; if (under(c << 10u).scan != under((c - 1u) << 10u).scan) { now = b > a; } else if (now) { now = b * 1.5 > a; } else { now = b > a * 1.5; } L[o + 2u] = select(0.0, 1.0, now); } L[h + 16u] = select(0.0, 1.0, now);
 }
 @compute @workgroup_size(256) fn headout(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= W.count) { return; } let m = W.start + id.x; let a = under(m); let sc = SN + (a.scan % 8u) * 8u; let hb = (a.scan & 1u) == 1u; let s = f32(a.q) / f32(P.n8);
   let ac = (T[sc] + 0.0) * T[sc + 7u] + T[sc + 1u] + T[sc + 2u] * s; var d = P.wear + select(P.clog_a, P.clog_b, hb) + max(knot(m, 2u), 0.0) + bumps(f32(a.q) * P.dxu, ac) + 0.02;
   if (P.crease > 0.0) { let z = (s - P.crease_pos) * 60.0; d += P.crease * exp(-z * z) * (0.7 + 0.3 * vnoise(vec2f(ac * 0.002, 3.0))); }
-  let t = clamp(sqrt(d / 0.01), 0.0, 14.999); let i = u32(t); let f = t - f32(i); let o = (20u + i) * FIR; var v = 0.0; let far = select(1.0, exp(-(d - 2.25) * 3.0), d > 2.25);
-  for (var k = 0u; k < 64u; k++) { v += mix(T[o + k], T[o + FIR + k], f) * rd8(PK8, m + 32u - k); }
+  let t = clamp(sqrt(d / 0.01), 0.0, 14.999); let i = u32(t); let f = t - f32(i); let ch = select(PK8, PQ8, other(m)); let o = (20u + i) * FIR; var v = 0.0; let far = select(1.0, exp(-(d - 2.25) * 3.0), d > 2.25);
+  for (var k = 0u; k < 64u; k++) { v += mix(T[o + k], T[o + FIR + k], f) * rd8(ch, m + 32u - k); }
   wr8(PB8, m, v * far * 2.2 * P.laced + P.pnoise * gauss(pcg(m) ^ P.rnd).x + stray(3u, m >> 1u).x);
 }
 fn ana(m: u32) -> vec2f { var z = vec2f(0); for (var k = 0u; k < 64u; k++) { z += vec2f(T[5u * FIR + 2u * k], T[5u * FIR + 2u * k + 1u]) * rd8(PB8, m + 32u - k); } return z; }
@@ -261,8 +274,8 @@ fn ana(m: u32) -> vec2f { var z = vec2f(0); for (var k = 0u; k < 64u; k++) { z +
   if (id.x >= W.count) { return; } let n = W.start + id.x; var z = vec2f(0); let c = 2u * n; for (var k = 0u; k < 128u; k++) { let m = c + 64u - k; z += T[7u * FIR + k] * rd8(PB8, m) * cis(-TAU * fract(P.fu0 + f32(bitcast<i32>(m - P.n80)) * 0.5 * P.fu)); } wr(CI, n, 2.0 * z.x); wr(CQ, n, 2.0 * z.y);
 }
 @compute @workgroup_size(256) fn deckout(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= W.count) { return; } let n = W.start + id.x; let o = lineat(0u, n); let am = L[o + 11u]; var z = cmul(vec2f(rd(CI, n), rd(CQ, n)), cis(1.5708 - L[o + 10u] - L[o + 7u]));
-  if (P.comb > 0.5) { let m = n - P.line_n * select(1u, 2u, P.pal == 1u); let p = lineat(0u, m); z = 0.5 * (z + cmul(vec2f(rd(CI, m), rd(CQ, m)), cis(1.5708 - L[p + 10u] - L[p + 7u]))); }
+  if (id.x >= W.count) { return; } let n = W.start + id.x; let o = lineat(0u, n); let am = L[o + 11u]; var z = cmul(steady(o, n), cis(1.5708 - L[o + 10u] - L[o + 7u]));
+  if (P.comb > 0.5) { let m = n - P.line_n * select(1u, 2u, P.pal == 1u); let p = lineat(0u, m); z = 0.5 * (z + cmul(steady(p, m), cis(1.5708 - L[p + 10u] - L[p + 7u]))); }
   let g = select(0.0, min(0.1429 / max(am, 1e-4), 12.0), am > 0.003); let w = cmul(z * g, cis(scph(n))); wr(OY, n, rd(YV, n)); wr(OC, n, clamp(w.x, -0.6, 0.6));
 }
 

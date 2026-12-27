@@ -4,7 +4,7 @@ namespace sim.mech
 pub const KNOTS: u64 = 256
 
 pub struct Deck {
-    pub mode: u64            // 0 stop, 1 play, 2 record, 3 pause, 4 wind (tape off the drum)
+    pub mode: u64            // 0 stop, 1 play, 2 record, 3 pause, 4 wind (tape off the drum), 5 play into a second deck
     pub x: f64               // the tape's place under the drum, in tracks
     pub speed: f64           // tracks a field, as it is now
     pub scan: u64            // fields since the drum started
@@ -20,9 +20,13 @@ pub struct Deck {
     pub kinds: Vec<u8>       // of every track: 0 blank, else 1 + speed (0 SP, 1 LP, 2 EP) + 4 for PAL
     pub load: f64            // 0 tape in the cassette, 1 laced round the drum
     pub play_kind: u64
+    pub copying: bool        // the second deck is under way, and the track it writes now
+    pub to: f64
 }
+/// The copy is laid on the same tape, this many tracks behind where the first deck reads: out of its heads' reach.
+pub const BEHIND: f64 = 6.0
 pub fn open(tracks: u64) -> Deck {
-    Deck { mode: 0, x: 0.0, speed: 0.0, scan: 0, drum_t: 0.0, drum_v: 0.0, ten: 0.3, osc: 0.0, osc_v: 0.0, cap_ph: 0.0, reel_ph: 0.0, slip: 0.0, rng: 88172645463325252, kinds: Vec.filled<u8>(tracks, 0), load: 0.0, play_kind: 0 }
+    Deck { mode: 0, x: 0.0, speed: 0.0, scan: 0, drum_t: 0.0, drum_v: 0.0, ten: 0.3, osc: 0.0, osc_v: 0.0, cap_ph: 0.0, reel_ph: 0.0, slip: 0.0, rng: 88172645463325252, kinds: Vec.filled<u8>(tracks, 0), load: 0.0, play_kind: 0, copying: false, to: 0.0 }
 }
 @overflow(wrap)
 pub fn rand(mut d: Deck) -> f64 {
@@ -61,7 +65,7 @@ fn round(x: f64) -> f64 { std.f64.floor(x + 0.5) }
 pub fn field(mut d: Deck, v: [f64], pal: bool, n8: f64, line8: f64, field_s: f64, mut knots: [f32], mut scans: [f32]) {
     let dt: f64 = field_s / KNOTS.to_f64()
     let last: f64 = (d.kinds.len() - 4).to_f64()
-    let running: bool = d.mode == 1 || d.mode == 2
+    let running: bool = d.mode == 1 || d.mode == 2 || d.mode == 5
     let want: f64 = if running || d.mode == 3 { 1.0 } else { 0.0 }
     d.load = if want > 0.5 { std.num.min(d.load + field_s / 1.6, 1.0) } else { std.num.max(d.load - field_s / 1.2, 0.0) }
     let at: u64 = std.num.clamp(round(d.x), 0.0, last).to_u64()
@@ -71,7 +75,7 @@ pub fn field(mut d: Deck, v: [f64], pal: bool, n8: f64, line8: f64, field_s: f64
     let p: f64 = pitch(kind, pal)
     let adv: f64 = advance(kind, pal)
     let laced: bool = d.load > 0.98
-    let aim: f64 = if !laced { 0.0 } else if d.mode == 1 { v[sim.p.PLAY_SPEED] } else if d.mode == 2 { 1.0 } else { 0.0 }
+    let aim: f64 = if !laced { 0.0 } else if d.mode == 1 { v[sim.p.PLAY_SPEED] } else if d.mode == 2 || d.mode == 5 { 1.0 } else { 0.0 }
     let to_late: f64 = n8 / (field_s * 1e6) // samples a microsecond
 
     // Tension: what the supply reel holds back, uneven as it turns, wound up round the drum by friction.
@@ -84,10 +88,16 @@ pub fn field(mut d: Deck, v: [f64], pal: bool, n8: f64, line8: f64, field_s: f64
     let slip_to: f64 = if hold < need { std.num.min((need - hold) / need, 1.0) * (0.5 + rand(mut d)) } else { 0.0 }
     d.slip += (std.num.min(slip_to, 1.0) - d.slip) * 0.3
 
-    if d.mode == 2 && laced {
+    if d.mode != 5 { d.copying = false }
+    let begin: bool = d.mode == 5 && laced && !d.copying
+    if d.mode == 2 && laced || begin {
         // Head A writes the even tracks and head B the odd ones, each at its own azimuth.
         d.x = round(d.x)
         if d.x.to_u64() % 2 != d.scan % 2 { d.x += 1.0 }
+    }
+    if begin {
+        d.copying = true
+        d.to = d.x - BEHIND
     }
     let k0: f64 = round(d.x)
     let sc: u64 = (d.scan % 8) * 8
@@ -113,7 +123,7 @@ pub fn field(mut d: Deck, v: [f64], pal: bool, n8: f64, line8: f64, field_s: f64
         let ecc: f64 = v[sim.p.CAPSTAN_ECC] * std.f64.sin(d.cap_ph)
         // The capstan: speed, less slip, and the servo pulling the right head onto the right track.
         let sp: f64 = aim * (1.0 - d.slip)
-        if aim == 1.0 && d.mode == 1 {
+        if aim == 1.0 && d.mode != 2 {
             if v[sim.p.SERVO_LOCK] > 0.5 {
                 let off: f64 = d.x - (d.scan.to_f64() + i.to_f64() / KNOTS.to_f64())
                 let e: f64 = off - 2.0 * round(off * 0.5)
@@ -143,6 +153,10 @@ pub fn field(mut d: Deck, v: [f64], pal: bool, n8: f64, line8: f64, field_s: f64
         let t: u64 = std.num.clamp(k0, 0.0, last).to_u64()
         d.kinds[t] = (1 + kind + (if pal { 4u64 } else { 0u64 })).to_u8()
         d.x = k0 + 1.0
+    }
+    if d.copying {
+        if d.to >= 0.0 { d.kinds[std.num.min(d.to, last).to_u64()] = (1 + std.num.clamp(v[sim.p.REC_SPEED], 0.0, 2.0).to_u64() + (if pal { 4u64 } else { 0u64 })).to_u8() }
+        d.to += 1.0
     }
     if d.mode == 4 { d.x += v[sim.p.PLAY_SPEED] * 12.0 }
     d.x = std.num.clamp(d.x, 0.0, last)

@@ -201,6 +201,39 @@ pub fn dub(mut e: Ear, from: f64, tracks: f64, pattern: f64, sound: bool) {
         lay(mut e, l, r, bias, q, q + 1)
     }
 }
+/// Lays sound on the tape at once: `s` is left and right by turns, one pair for each place in the store.
+pub fn put(mut e: Ear, from: f64, s: [f32]) {
+    let bias: f64 = e.v[sim.p.A_BIAS] * 0.01 * 700.0 / e.v[sim.p.COERCIVITY]
+    let a: u64 = std.num.max(from * RATE / 59.94, 0.0).to_u64()
+    for i in 0..s.len() / 2 { if a + i < e.lin.len() { lay(mut e, s[i * 2].to_f64(), s[i * 2 + 1].to_f64(), bias, a + i, a + i + 1) } }
+}
+/// Plays the first `tracks` into a second deck, which lays them `behind` tracks back: hiss, lost treble and all.
+pub fn copy(mut e: Ear, tracks: f64, behind: f64) {
+    if e.stale { losses(mut e) }
+    let bias: f64 = e.v[sim.p.A_BIAS] * 0.01 * 700.0 / e.v[sim.p.COERCIVITY]
+    let hiss: f64 = std.f64.pow(10.0, (e.v[sim.p.TAPE_NOISE] - 4.0) / 20.0)
+    let hifi: bool = e.v[sim.p.A_TRACK] > 0.5
+    let back: u64 = (behind * RATE / 59.94).to_u64()
+    let n: u64 = std.num.min((tracks * RATE / 59.94).to_u64(), e.lin.len())
+    for z in 0..n {
+        e.at = (e.at + 1) % TAPS
+        e.hist[e.at] = (e.lin[z].to_f64() + hiss * noise(mut e)).to_f32()
+        let l: f64 = 0.0
+        for j in 0..TAPS { l += e.hist[(e.at + TAPS - j) % TAPS].to_f64() * e.fir[j].to_f64() }
+        l = l * LINE_OUT
+        let r: f64 = l
+        if hifi {
+            let a: f64 = e.hl[z].to_f64()
+            let b: f64 = e.hr[z].to_f64()
+            e.l.env += (std.f64.abs(a) - e.l.env) * (if std.f64.abs(a) > e.l.env { 0.01 } else { 0.0006 })
+            e.r.env += (std.f64.abs(b) - e.r.env) * (if std.f64.abs(b) > e.r.env { 0.01 } else { 0.0006 })
+            l = a * std.num.min(e.l.env, 2.0) / 0.64
+            r = b * std.num.min(e.r.env, 2.0) / 0.64
+        }
+        if z >= back { lay(mut e, l, r, bias, z - back, z - back + 1) }
+    }
+}
+const LINE_OUT: f64 = 1.97 // a deck hands on its sound as loud as it was given, at the usual bias
 fn lay(mut e: Ear, inl: f64, inr: f64, bias: f64, a: u64, b: u64) {
     let m: f64 = record((inl + inr) * 0.15, bias, e.v[sim.p.SQUARENESS]) * 1.4
     e.l.cenv += (std.f64.abs(inl) - e.l.cenv) * (if std.f64.abs(inl) > e.l.cenv { 0.01 } else { 0.0006 })

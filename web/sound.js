@@ -3,9 +3,13 @@ export class Sound {
   constructor(g) { this.g = g; this.near = g.sim.alloc(64); this.scan = g.sim.alloc(64); this.lum = null; this.beam = 0; this.dubs = []; }
   async start() {
     if (this.ctx) return this.ctx.resume(); const c = this.ctx = new AudioContext({ latencyHint: 'interactive' }); await c.audioWorklet.addModule('worklet.js'); const module = await WebAssembly.compileStreaming(fetch('sim.wasm')).catch(async () => WebAssembly.compile(await (await fetch('sim.wasm')).arrayBuffer()));
-    this.node = new AudioWorkletNode(c, 'ear', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { module, tracks: this.g.tracks, np: this.g.sim.params.length } }); this.node.connect(c.destination); this.node.onprocessorerror = () => { this.failed = true; }; for (const d of this.dubs) this.node.port.postMessage({ dub: d }); this.dubs = []; return c.resume();
+    this.node = new AudioWorkletNode(c, 'ear', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { module, tracks: this.g.tracks, np: this.g.sim.params.length } }); this.node.connect(c.destination); this.node.onprocessorerror = () => { this.failed = true; }; for (const d of this.dubs) this.node.port.postMessage(d); this.dubs = []; return c.resume();
   }
-  dub(from, n, pattern, sound = true) { const d = [from, n, pattern, sound ? 1 : 0]; this.node ? this.node.port.postMessage({ dub: d }) : this.dubs.push(d); }
+  dub(from, n, pattern, sound = true) { if (!from && n > 500) this.dubs = []; this.post({ dub: [from, n, pattern, sound ? 1 : 0] }); }
+  /** Sound laid on the tape from its start, left and right by turns at 48 kHz; and the tape copied, up to a track. */
+  put(pcm) { this.dubs = []; this.post({ put: pcm }); }
+  copy(tracks) { this.post({ copy: tracks }); }
+  post(d) { this.node ? this.node.port.postMessage(d) : this.dubs.push(d); }
   /** The terminal's bell, as part of the program's sound. */
   beep() { if (!this.ctx) return; const c = this.ctx, o = new OscillatorNode(c, { type: 'square', frequency: 980 }), a = new GainNode(c, { gain: .12 }); o.connect(a).connect(this.node); o.start(); o.stop(c.currentTime + .14); }
   /** A media element or a stream becomes the program's sound. */

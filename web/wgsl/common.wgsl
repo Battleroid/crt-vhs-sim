@@ -18,6 +18,7 @@ const REC8 = 22u; const MAG8 = 68u; // four layers, each at whole and at half sa
  const PK8 = 32u; const PB8 = 34u;
 const DF = 36u; const EN = 37u; const YD = 38u; const YV = 39u; const CI = 40u; const CQ = 41u; const OY = 42u; const OC = 43u;
 const TY = 44u; const TC = 45u; const LN = 46u; const SP = 49u; const CC = 52u; const YY = 53u;
+const PQ8 = 84u; // the other head of each pair
 const BR = 54u; const BG = 55u; const BB = 56u; const IR = 57u; const IG = 58u; const IB = 59u;
 const FIR = 128u; const KN = 6144u; const SN = 10240u; const NZ = 10304u;
 // Line tables: slot s. A head of 256 numbers, then 1024 lines of 16, then 2048 chunks of 4.
@@ -31,6 +32,8 @@ fn rel(n: u32) -> i32 { return bitcast<i32>(n - P.n0); }
 fn pcg(v: u32) -> u32 { let s = v * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
 fn u01(h: u32) -> f32 { return f32(h >> 8u) * (1.0 / 16777216.0); }
 fn gauss(h: u32) -> vec2f { let a = pcg(h); let b = pcg(a ^ 0x9e3779b9u); let r = sqrt(-2.0 * log(max(u01(a), 1e-7))); let t = TAU * u01(b); return r * vec2f(cos(t), sin(t)); }
+/// Whether the deck listens to the second head of the pair now, by the louder of the two over the 36 us before.
+fn other(n8: u32) -> bool { return P.trick == 1u && L[6u * LS + LCH + (((n8 >> 10u) - 1u) & 2047u) * 4u + 2u] > 0.5; }
 fn us(x: f32) -> f32 { return x * P.fs; }
 /// The subcarrier's phase, in radians, kept exact over a field.
 fn scph(n: u32) -> f32 { let r = rel(n); return TAU * fract(P.sc0 + f32(r & 3) * 0.25 + f32(r) * P.dsc); }

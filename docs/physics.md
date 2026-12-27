@@ -43,11 +43,12 @@ Run these from the project folder. Each prints what it expected and what it got.
 | Check | Result |
 |---|---|
 | `node tests/measure.mjs` | Color bars within 0.4% with no deck. SP luma flat past 1 MHz and gone by 3.6. Noise 38.8 dB down in SP and 30.3 in EP. Spacing loss at 0.1 and 0.3 µm within 0.6 dB of Wallace |
+| `node tests/copies.mjs` | Two heads pause with a torn band and four without. Four copies in a row fall from 39.2 dB to 36.6, 35.3, 34.1, and 33.3 dB, leaving out spots hit by a dropout |
 | `node tests/causes.mjs` | Takes causes away and checks that their effects go |
-| `node tests/ear.mjs` | Bias, hiss, treble loss in EP, Hi-Fi off its track, phone buzz and the rhythm of an incoming call |
+| `node tests/ear.mjs` | Bias, hiss, treble loss in EP, copies that keep their level and lose treble, Hi-Fi off its track, phone buzz and the rhythm of an incoming call |
 | `node tests/params.mjs` | Every adjustment reaches the simulation (sound has its own checks) |
 | `node tests/hands.mjs` | Knobs, plugs, magnets, sound, video files, saving, eject |
-| `node tests/easy.mjs` | The plain controls, typing on the toy computer, phosphor colors and fading, bars from a call |
+| `node tests/easy.mjs` | The plain controls, a video put on the tape, copying, pausing, typing on the toy computer, phosphor colors and fading, bars from a call |
 | `node tests/rope.mjs` | Cables come to rest and stay there |
 | `node tests/look_all.mjs` | Every setup's look can be exported |
 | `node tests/look_compare.mjs "setup" out.png` | A picture on the simulated screen beside the same one through its exported look |
@@ -64,4 +65,6 @@ Run these from the project folder. Each prints what it expected and what it got.
 - **Circuits** are solved as blocks, not transistors.
 - **Interference sources** have realistic waveforms and distance laws, but their strengths are estimates. How a phone gets into a TV’s own amplifiers is one square-law gain, chosen to sound right.
 - **Hi-Fi tracking** uses the video head's position, and clogging a video head also dulls Hi-Fi. Real decks have separate audio heads.
+- **Four heads.** The second pair sits right beside the first, and in pause and search the deck takes whichever of the two is louder. In LP, a delay stands in for the head spacing that lines the two up.
+- **Tape copies** go straight from one deck to the other, with no cable between. Both decks have the same settings and share one drum, so their wobble is the same, and each copy is 0.1 seconds shorter. The linear sound is brought back to its level at the usual bias.
 - **Opened TV.** Lifting a case off changes the view, not the shielding.
