@@ -30,6 +30,7 @@ It opens with a few plain choices. **Show all the controls** brings up the whole
 - **Swap the tube.** There are seven, from a 1965 delta-gun set to a studio monitor and a terminal in green, amber, white, blue, or slow-fading green.
 - **Look inside.** Open the cases, pull everything apart, slow time down until the beam draws one line, or put a scope on the signal.
 - **Use your own video.** Show the whole picture with bars, or crop it to fill the TV, zoom in, and choose which part to keep. A file goes on the tape by itself, sound and all, so wear, tracking, and everything else works on it.
+- **Save it as a new video.** Your whole video goes through the tape, the cables, and the tube as you have set them, and comes out as an MP4 of the screen with the TV's sound. It takes longer than watching it. Use a current Chrome or Edge.
 - **Copy the tape.** Each copy plays the tape into a second deck, so losses add up from copy to copy, as they did.
 - **Pause it.** With two heads the still picture has a torn band. Give the deck four and it is clean.
 - **Feed it.** Use test patterns, your own videos, a camera or screen, or a broadcast from the antenna, in NTSC or PAL, with sound.

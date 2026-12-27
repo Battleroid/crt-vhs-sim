@@ -188,16 +188,19 @@ pub fn program(pattern: f64, t: f64, right: bool) -> f64 {
     s += 0.7 * std.f64.exp(-ba * 1.1) * (1.0 - std.f64.exp(-ba * 150.0)) * std.f64.sin(TAU * wrap(110.0 * std.f64.pow(2.0, root / 12.0) * ba))
     s * 0.3
 }
+/// Tracks, or fields, a second.
+fn fields(e: Ear) -> f64 { if e.v[sim.p.STD] > 0.5 { 50.0 } else { 59.94 } }
 /// Writes a program's sound on the tape at once, as recording it would: for the tape that is in the deck when the page opens.
 pub fn dub(mut e: Ear, from: f64, tracks: f64, pattern: f64, sound: bool) {
     let per: f64 = RATE / 59.94
     let bias: f64 = e.v[sim.p.A_BIAS] * 0.01 * 700.0 / e.v[sim.p.COERCIVITY]
     let a: u64 = std.num.max(from * per, 0.0).to_u64()
     let b: u64 = std.num.min(((from + tracks) * per).to_u64(), e.lin.len())
+    let sr: f64 = per * fields(e)
     for q in a..b {
         let l: f64 = 0.0
         let r: f64 = 0.0
-        if sound { l = program(pattern, (q - a).to_f64() / RATE, false); r = program(pattern, (q - a).to_f64() / RATE, true) }
+        if sound { l = program(pattern, (q - a).to_f64() / sr, false); r = program(pattern, (q - a).to_f64() / sr, true) }
         lay(mut e, l, r, bias, q, q + 1)
     }
 }
@@ -252,6 +255,7 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
     let mode: f64 = e.st[MODE]
     let laced: bool = e.st[LOAD] > 0.98
     let per: f64 = RATE / 59.94
+    let hz: f64 = fields(e)
     let playing: bool = laced && (mode == 1.0 || mode == 3.0)
     let rec: bool = laced && mode == 2.0
     let hifi: bool = e.v[sim.p.A_TRACK] > 0.5
@@ -276,8 +280,8 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
         if own { inl = program(e.v[sim.p.PATTERN], e.clock, false); inr = program(e.v[sim.p.PATTERN], e.clock, true); e.clock += dt * slow }
         let mono: f64 = 0.5 * (inl + inr)
         e.sp += (sp_to - e.sp) * 0.002
-        e.pos += e.sp * 59.94 * dt
-        e.field += 59.94 * dt * slow
+        e.pos += e.sp * hz * dt
+        e.field += hz * dt * slow
         let sw: bool = false
         if e.field >= 1.0 { e.field -= 1.0; e.head = 1 - e.head; sw = true; e.jump = rand(mut e) }
         e.hum = wrap(e.hum + 60.0 * dt)

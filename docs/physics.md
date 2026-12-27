@@ -49,6 +49,7 @@ Run these from the project folder. Each prints what it expected and what it got.
 | `node tests/params.mjs` | Every adjustment reaches the simulation (sound has its own checks) |
 | `node tests/hands.mjs` | Knobs, plugs, magnets, sound, video files, saving, eject |
 | `node tests/easy.mjs` | The plain controls, a video put on the tape, copying, pausing, typing on the toy computer, phosphor colors and fading, bars from a call |
+| `node tests/save.mjs` | A saved video has every field, with picture and sound within 0.08 seconds of the original: from a tape copy shorter than the video, in PAL, and with no tape. Needs ffmpeg |
 | `node tests/rope.mjs` | Cables come to rest and stay there |
 | `node tests/look_all.mjs` | Every setup's look can be exported |
 | `node tests/look_compare.mjs "setup" out.png` | A picture on the simulated screen beside the same one through its exported look |
@@ -67,4 +68,5 @@ Run these from the project folder. Each prints what it expected and what it got.
 - **Hi-Fi tracking** uses the video head's position, and clogging a video head also dulls Hi-Fi. Real decks have separate audio heads.
 - **Four heads.** The second pair sits right beside the first, and in pause and search the deck takes whichever of the two is louder. In LP, a delay stands in for the head spacing that lines the two up.
 - **Tape copies** go straight from one deck to the other, with no cable between. Both decks have the same settings and share one drum, so their wobble is the same, and each copy is 0.1 seconds shorter. The linear sound is brought back to its level at the usual bias.
+- **Saved videos** show the screen straight on, at 1440 by 1080, one picture for each field. A video longer than the tape goes through in pieces, so the tape's marks come around again with each. Sound is left out past ten minutes.
 - **Opened TV.** Lifting a case off changes the view, not the shielding.

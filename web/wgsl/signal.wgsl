@@ -121,7 +121,9 @@ fn mean(c: u32, a: u32, k: u32) -> f32 { var s = 0.0; for (var i = 0u; i < k; i+
   while (bitcast<i32>(end - at) > i32(2u * P.line_n) && g < 420u) {
     g++; let z = at; let lft = min(sums(W.a, z - 300u, z), w); let raw = sums(W.a, z + iw, z + iw + 290u); let e = select(min(raw, w) - lft, 0.0, raw > 120.0);
     let seen = sums(W.a, z, z + iw) > 0.7 * w;
-    if (seen) { let b = mean(W.b, z + u32(us(8.0)), 14u); let t = mean(W.b, z + u32(us(1.2)), 32u); blk += 0.12 * (b - blk); amp += 0.02 * (clamp(b - t, 0.03, 1.2) - amp); }
+    // A pulse is one only if it is as short as they are. With its level set too high the slicer takes all of the blanking for sync, and on a white picture it would never let go.
+    let up = sums(W.a, z - 150u, z + iw + 150u) < 1.5 * w; if (!(seen && up)) { amp += 0.004 * (0.2857 - amp); }
+    if (seen) { let b = mean(W.b, z + u32(us(8.0)), 14u); let t = mean(W.b, z + u32(us(1.2)), 32u); blk += 0.12 * (b - blk); if (up) { amp += 0.02 * (clamp(b - t, 0.03, 1.2) - amp); } }
     else { blk += 0.01 * (mean(W.b, z + u32(us(8.0)), 14u) - blk); }
     let d1 = sums(W.a, z + us4(5.6), z + us4(5.6) + 300u) / 300.0; let d2 = sums(W.a, z + P.line_n / 2u + us4(5.6), z + P.line_n / 2u + us4(5.6) + 300u) / 300.0;
     let o = h + LH + (ln & 1023u) * 16u; L[o] = bitcast<f32>(at); L[o + 1u] = fr; L[o + 3u] = vp; L[o + 5u] = blk; L[o + 6u] = 0.2857 / max(amp, 0.03); L[o + 4u] = 9.0;
