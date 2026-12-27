@@ -1,0 +1,673 @@
+namespace cam.world
+// Whoever holds the camcorder, the camcorder as a body, its motors, meters, supply and drum, and what goes on in the mall. One field at a time.
+
+const TAU: f64 = 6.283185307179586
+const G: f64 = 9.81
+pub const SUB: u64 = 64       // steps of the body in a field
+pub const KNOTS: u64 = 256    // of the drum
+pub const U_LEN: u64 = 512
+pub const SAY_LEN: u64 = 320  // what the microphone is told
+pub const IN_LEN: u64 = 24
+
+@derive(Copy)
+pub struct V { pub x: f64, pub y: f64, pub z: f64 }
+pub fn v(x: f64, y: f64, z: f64) -> V { V { x: x, y: y, z: z } }
+fn add(a: V, b: V) -> V { v(a.x + b.x, a.y + b.y, a.z + b.z) }
+fn sub(a: V, b: V) -> V { v(a.x - b.x, a.y - b.y, a.z - b.z) }
+fn mul(a: V, s: f64) -> V { v(a.x * s, a.y * s, a.z * s) }
+fn dot(a: V, b: V) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+fn cross(a: V, b: V) -> V { v(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
+fn len(a: V) -> f64 { std.f64.sqrt(dot(a, a)) }
+fn unit(a: V) -> V { mul(a, 1.0 / std.num.max(len(a), 1e-9)) }
+@derive(Copy)
+pub struct Axes { pub r: V, pub u: V, pub f: V }
+fn aim(yaw: f64, pitch: f64, roll: f64) -> Axes {
+    let c: f64 = std.f64.cos(yaw)
+    let s: f64 = std.f64.sin(yaw)
+    let cp: f64 = std.f64.cos(pitch)
+    let sp: f64 = std.f64.sin(pitch)
+    let r: V = v(c, 0.0, s)
+    let u: V = v(-s * sp, cp, c * sp)
+    let cr: f64 = std.f64.cos(roll)
+    let sr: f64 = std.f64.sin(roll)
+    Axes { r: add(mul(r, cr), mul(u, sr)), u: sub(mul(u, cr), mul(r, sr)), f: v(s * cp, sp, -c * cp) }
+}
+fn spin(a: Axes, w: V, h: f64) -> Axes {
+    let f: V = unit(add(a.f, mul(cross(w, a.f), h)))
+    let u0: V = add(a.u, mul(cross(w, a.u), h))
+    let r: V = unit(cross(f, u0))
+    Axes { r: r, u: cross(r, f), f: f }
+}
+
+pub struct World {
+    pub v: Vec<f64>
+    mall: cam.mall.Mall
+    near: Vec<cam.mall.Box>
+    rng: u64
+    pub t: f64
+    n: u64
+    // The person.
+    at: V, vel: V, yaw: f64, pitch: f64, yaw0: f64, pitch0: f64, step: f64, tall: f64, foot: f64, fall: f64, jolt: f64, jolt_p: f64
+    knee: f64, knee_v: f64, lean: f64, lean_v: f64, bank: f64, bank_v: f64, air: f64, tired: f64, stride: f64, sure: f64, going: f64
+    // The camera. held: 1 in the hands, 0 let go; grip grows back after it is picked up.
+    pos: V, mv: V, ax: Axes, w: V, held: u64, grip: f64, rest: f64, tr: [f64; 9], shake: f64
+    slow_ax: Axes
+    // Motors and meters.
+    mm: f64, diop: f64, stop: f64, gain: f64, wr: f64, wb: f64, af_dir: f64, af_best: f64, af_step: f64, af_last: f64, af_wait: f64
+    // Power.
+    volt: f64, open: f64, dead: f64, low: f64, amps: f64, hurt: V, ph: f64
+    // Drum and tape.
+    dt_us: f64, dv: f64, lift: f64, lift_v: f64, wow: f64, w_last: f64
+    // The mall.
+    out: f64, out_g: u64, out_next: f64, bad: [f64; 4], him: V, him_yaw: f64, him_on: bool, unseen: f64, him_next: f64, seen: f64, alone: f64, his: V, his_step: f64, taken: f64, sag: f64
+    pub knots: Vec<f32>, pub say: Vec<f32>, pub u: Vec<f32>, acc: Vec<f32>
+}
+@overflow(wrap)
+fn mix(seed: u64) -> u64 { seed * 2862933555777941 ^ 88172645463325252 }
+pub fn open(seed: u64) -> World {
+    World {
+        v: cam.p.defaults(), mall: cam.mall.open(), near: [], rng: mix(seed), t: 0.0, n: 0
+        at: v(2.0, 0.0, 43.5), vel: v(0.0, 0.0, 0.0), yaw: -0.05, pitch: -0.03, yaw0: -0.05, pitch0: -0.03, step: 0.0, tall: 1.62, foot: 0.0, fall: 0.0, jolt: 0.0, jolt_p: 0.0
+        knee: 0.0, knee_v: 0.0, lean: 0.0, lean_v: 0.0, bank: 0.0, bank_v: 0.0, air: 0.0, tired: 0.0, stride: 0.7, sure: 1.0, going: 0.0
+        pos: v(2.0, 1.62, 43.5), mv: v(0.0, 0.0, 0.0), ax: aim(-0.05, -0.03, 0.0), w: v(0.0, 0.0, 0.0), held: 1, grip: 1.0, rest: 0.0, tr: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], shake: 0.0
+        slow_ax: aim(-0.05, -0.03, 0.0)
+        mm: 4.6, diop: 0.3, stop: 2.0, gain: 1.0, wr: 1.0, wb: 1.0, af_dir: 1.0, af_best: 0.0, af_step: 1.0, af_last: 0.0, af_wait: 0.0
+        volt: 6.5, open: 0.0, dead: 0.0, low: 0.0, amps: 1.0, hurt: v(0.0, 0.0, 0.0), ph: 0.0
+        dt_us: 0.0, dv: 0.0, lift: 0.0, lift_v: 0.0, wow: 0.0, w_last: 0.0
+        out: 0.0, out_g: 0, out_next: 40.0, bad: [1.0, 0.0, 0.0, 0.0], him: v(0.0, 0.0, -30.0), him_yaw: 0.0, him_on: false, unseen: 0.0, him_next: 14.0, seen: 0.0, alone: 0.0, his: v(0.0, 0.0, 0.0), his_step: 0.0, taken: 0.0, sag: 0.0
+        knots: Vec.filled<f32>(2048, 0.0), say: Vec.filled<f32>(SAY_LEN, 0.0), u: Vec.filled<f32>(U_LEN, 0.0), acc: Vec.filled<f32>(SUB, 0.0)
+    }
+}
+@overflow(wrap)
+fn rand(mut w: World) -> f64 {
+    let x: u64 = w.rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    w.rng = x
+    (x >> 12).to_f64() / 4503599627370496.0
+}
+fn noise(mut w: World) -> f64 {
+    let s: f64 = -2.0
+    for _i in 0..4u64 { s += rand(mut w) }
+    s * 1.73
+}
+fn p(w: World, k: u64) -> f64 { w.v[k] }
+
+/// The ground under a place, for feet that can take a step of 0.33 m.
+fn ground(w: World, x: f64, z: f64, y: f64) -> f64 {
+    let g: f64 = -20.0
+    for i in 0..w.near.len() {
+        let q: cam.mall.Box = w.near[i]
+        if q.y1 <= y + 0.33 && q.y1 > g && x > q.x0 - 0.12 && x < q.x1 + 0.12 && z > q.z0 - 0.12 && z < q.z1 + 0.12 { g = q.y1 }
+    }
+    g
+}
+/// Keeps the person out of whatever stands higher than a step.
+fn shove(mut w: World) {
+    let r: f64 = 0.26
+    for i in 0..w.near.len() {
+        let q: cam.mall.Box = w.near[i]
+        if q.y1 > w.at.y + 0.33 && q.y0 < w.at.y + 1.75 {
+            if q.round {
+                let cx: f64 = (q.x0 + q.x1) * 0.5
+                let cz: f64 = (q.z0 + q.z1) * 0.5
+                let dx: f64 = w.at.x - cx
+                let dz: f64 = w.at.z - cz
+                let d: f64 = std.f64.sqrt(dx * dx + dz * dz)
+                let m: f64 = (q.x1 - q.x0) * 0.5 + r
+                if d < m && d > 1e-6 { w.at.x = cx + dx / d * m; w.at.z = cz + dz / d * m }
+            } else {
+                let x: f64 = std.num.clamp(w.at.x, q.x0, q.x1)
+                let z: f64 = std.num.clamp(w.at.z, q.z0, q.z1)
+                let dx: f64 = w.at.x - x
+                let dz: f64 = w.at.z - z
+                let d2: f64 = dx * dx + dz * dz
+                if d2 < r * r {
+                    if d2 > 1e-9 { let d: f64 = std.f64.sqrt(d2); w.at.x = x + dx / d * r; w.at.z = z + dz / d * r } else {
+                        let a: f64 = w.at.x - q.x0
+                        let b: f64 = q.x1 - w.at.x
+                        let c: f64 = w.at.z - q.z0
+                        let e: f64 = q.z1 - w.at.z
+                        let m: f64 = std.num.min(std.num.min(a, b), std.num.min(c, e))
+                        if m == a { w.at.x = q.x0 - r } else if m == b { w.at.x = q.x1 + r } else if m == c { w.at.z = q.z0 - r } else { w.at.z = q.z1 + r }
+                    }
+                }
+            }
+        }
+    }
+}
+/// The camera's case against the world: each corner that is inside something is pushed out and bounced. Gives the blow, m/s.
+fn knock(mut w: World, h: f64) -> f64 {
+    let blow: f64 = 0.0
+    let m: f64 = p(w, cam.p.HAND_MASS)
+    let inertia: f64 = m * 0.0075
+    for c in 0..8u64 {
+        let sx: f64 = if c % 2 == 0 { -0.055 } else { 0.055 }
+        let sy: f64 = if (c / 2) % 2 == 0 { -0.065 } else { 0.065 }
+        let sz: f64 = if c / 4 == 0 { -0.15 } else { 0.11 }
+        let r: V = add(add(mul(w.ax.r, sx), mul(w.ax.u, sy)), mul(w.ax.f, sz))
+        let q: V = add(w.pos, r)
+        for i in 0..w.near.len() {
+            let b: cam.mall.Box = w.near[i]
+            if q.x > b.x0 && q.x < b.x1 && q.y > b.y0 && q.y < b.y1 && q.z > b.z0 && q.z < b.z1 {
+                let n: V = v(0.0, 1.0, 0.0)
+                let d: f64 = b.y1 - q.y
+                if q.y - b.y0 < d { d = q.y - b.y0; n = v(0.0, -1.0, 0.0) }
+                let hit: bool = true
+                if b.round {
+                    let dx: f64 = q.x - (b.x0 + b.x1) * 0.5
+                    let dz: f64 = q.z - (b.z0 + b.z1) * 0.5
+                    let l: f64 = std.f64.sqrt(dx * dx + dz * dz)
+                    let e: f64 = (b.x1 - b.x0) * 0.5 - l
+                    if e < 0.0 { hit = false } else if e < d { d = e; n = v(dx / std.num.max(l, 1e-6), 0.0, dz / std.num.max(l, 1e-6)) }
+                } else {
+                    if q.x - b.x0 < d { d = q.x - b.x0; n = v(-1.0, 0.0, 0.0) }
+                    if b.x1 - q.x < d { d = b.x1 - q.x; n = v(1.0, 0.0, 0.0) }
+                    if q.z - b.z0 < d { d = q.z - b.z0; n = v(0.0, 0.0, -1.0) }
+                    if b.z1 - q.z < d { d = b.z1 - q.z; n = v(0.0, 0.0, 1.0) }
+                }
+                if hit {
+                    let at: V = add(w.mv, cross(w.w, r))
+                    let vn: f64 = dot(at, n)
+                    if vn < 0.0 {
+                        let e: f64 = if vn < -0.4 { p(w, cam.p.CAM_BOUNCE) } else { 0.0 }
+                        let rn: V = cross(r, n)
+                        let j: f64 = -(1.0 + e) * vn / (1.0 / m + dot(rn, rn) / inertia)
+                        let tv: V = sub(at, mul(n, vn))
+                        let tl: f64 = len(tv)
+                        let ti: V = if tl > 1e-6 { mul(tv, -1.0 / tl) } else { v(0.0, 0.0, 0.0) }
+                        let rt: V = cross(r, ti)
+                        let jt: f64 = std.num.min(tl / (1.0 / m + dot(rt, rt) / inertia), 0.45 * j)
+                        let f: V = add(mul(n, j), mul(ti, jt))
+                        w.mv = add(w.mv, mul(f, 1.0 / m))
+                        w.w = add(w.w, mul(cross(r, f), 1.0 / inertia))
+                        blow = std.num.max(blow, -vn)
+                    }
+                    w.pos = add(w.pos, mul(n, std.num.min(d, 0.05) * 0.5))
+                }
+            }
+        }
+    }
+    blow
+}
+/// Whether the lens could show a place.
+fn insight(w: World, q: V, wide: f64) -> bool {
+    let d: V = sub(q, w.pos)
+    let l: f64 = len(d)
+    if dot(d, w.ax.f) / std.num.max(l, 1e-6) < wide { return false }
+    cam.mall.between(w.mall, cam.mall.P3 { x: w.pos.x, y: w.pos.y, z: w.pos.z }, cam.mall.P3 { x: q.x, y: q.y, z: q.z }) < 0.9
+}
+/// Somewhere he might stand.
+fn spot(i: u64) -> V {
+    let xs: [f64; 26] = [0.0, 3.0, -3.4, 4.6, -4.7, 0.6, 2.2, -2.6, 0.0, 4.0, -4.2, 0.7, 11.0, -11.0, 10.0, -10.2, 22.0, 25.0, 0.0, -9.0, 9.4, 2.4, 9.0, -8.6, 3.6, -3.0]
+    let ys: [f64; 26] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.5, 4.5, 4.5, 4.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let zs: [f64; 26] = [45.5, 38.0, 33.0, 26.0, 20.0, 13.0, -13.0, -18.0, -24.5, -29.0, -36.0, -44.0, 6.0, -5.0, -9.0, 9.0, 29.0, 29.0, -49.0, -58.0, -63.0, -55.0, 15.0, 22.0, 8.0, -9.0]
+    v(xs[i], ys[i], zs[i])
+}
+/// The lamps' light over the time the shutter is open, against its mean: mains make it swing twice a cycle.
+fn swing(w: World, phase: f64, t0: f64, t1: f64) -> f64 {
+    let hz: f64 = if p(w, cam.p.MALL_MAINS) > 0.5 { 100.0 } else { 120.0 }
+    let d: f64 = p(w, cam.p.MALL_FLICKER) * 0.01
+    let a: f64 = TAU * hz
+    1.0 - d * (std.f64.sin(a * (t1 % 1.0) + phase) - std.f64.sin(a * (t0 % 1.0) + phase + a * 0.0)) / (a * std.num.max(t1 - t0, 1e-6))
+}
+fn put(mut w: World, i: u64, a: f64, b: f64, c: f64, d: f64) {
+    w.u[i * 4] = a.to_f32()
+    w.u[i * 4 + 1] = b.to_f32()
+    w.u[i * 4 + 2] = c.to_f32()
+    w.u[i * 4 + 3] = d.to_f32()
+}
+fn step3(a: V, b: V, k: f64) -> V { add(a, mul(sub(b, a), k)) }
+
+/// One field on. `i`: 0 forward, 1 right, 2 run, 3 crouch, 4 and 5 turned by (radians), 6 zoom, 7 let go of it this hard, 8 pick it up, 9 jump,
+/// 10 shaking it, 11 to 16 what the meters said (brightness, sharpness, white, red, green, blue), 17 whether that is new, 18 fields a second,
+/// 19 rows in a frame, 20 rays a cell, 21 a fresh battery.
+pub fn field(mut w: World, i: [f64]) {
+    let hz: f64 = std.num.max(i[18], 40.0)
+    let dt: f64 = 1.0 / hz
+    let h: f64 = dt / SUB.to_f64()
+    let from: V = if w.held == 1 { w.at } else { w.pos }
+    if w.n % 6 == 0 {
+        w.near.clear()
+        for k in 0..w.mall.boxes.len() {
+            let q: cam.mall.Box = w.mall.boxes[k]
+            let a: bool = q.x0 < w.at.x + 2.2 && q.x1 > w.at.x - 2.2 && q.z0 < w.at.z + 2.2 && q.z1 > w.at.z - 2.2 && q.y0 < w.at.y + 3.0 && q.y1 > w.at.y - 6.0
+            let b: bool = q.x0 < w.pos.x + 2.2 && q.x1 > w.pos.x - 2.2 && q.z0 < w.pos.z + 2.2 && q.z1 > w.pos.z - 2.2 && q.y0 < w.pos.y + 2.5 && q.y1 > w.pos.y - 2.5
+            if a || b { w.near.push(q) }
+        }
+    }
+    let was: V = from
+    // ---------- The person ----------
+    w.yaw0 = w.yaw
+    w.pitch0 = w.pitch
+    let want: V = v(0.0, 0.0, 0.0)
+    if w.held == 1 && w.grip > 0.3 {
+        w.yaw += i[4]
+        w.pitch = std.num.clamp(w.pitch + i[5], -1.45, 1.45)
+        let sp: f64 = (if i[2] > 0.5 { p(w, cam.p.RUN_V) } else { p(w, cam.p.WALK_V) }) * (if i[3] > 0.5 { 0.45 } else { 1.0 })
+        let l: f64 = std.num.max(std.f64.sqrt(i[0] * i[0] + i[1] * i[1]), 1.0)
+        want = v((std.f64.sin(w.yaw) * i[0] + std.f64.cos(w.yaw) * i[1]) / l * sp, 0.0, (-std.f64.cos(w.yaw) * i[0] + std.f64.sin(w.yaw) * i[1]) / l * sp)
+    }
+    if w.held == 2 {
+        // Going over to where it fell.
+        let d: V = v(w.pos.x - w.at.x, 0.0, w.pos.z - w.at.z)
+        w.rest += dt
+        if len(d) < 0.62 || w.rest > 5.0 {
+            w.held = 1
+            w.grip = 0.02
+            w.at = v(w.pos.x - unit(d).x * 0.4, w.at.y, w.pos.z - unit(d).z * 0.4)
+            w.yaw = std.f64.atan2(w.ax.f.x, -w.ax.f.z)
+            w.yaw0 = w.yaw
+            w.pitch = 0.0
+            w.pitch0 = 0.0
+            w.taken = 0.0
+        } else { want = mul(unit(d), 2.8) }
+    }
+    // Legs push a weight along: it takes a step to get going, another to stop, and there is a most that shoes can do.
+    let heavy: f64 = p(w, cam.p.BODY_MASS) / 80.0
+    let v0: V = w.vel
+    let push: V = mul(sub(v(want.x, 0.0, want.z), v(w.vel.x, 0.0, w.vel.z)), 1.0 / (0.26 * std.f64.sqrt(heavy)))
+    let pl: f64 = len(push)
+    let grip: f64 = 5.5 / heavy
+    if pl > grip { push = mul(push, grip / pl) }
+    w.vel.x += push.x * dt
+    w.vel.z += push.z * dt
+    let x0: f64 = w.at.x
+    let z0: f64 = w.at.z
+    w.at.x += w.vel.x * dt
+    w.at.z += w.vel.z * dt
+    shove(mut w)
+    w.vel.x = (w.at.x - x0) / dt
+    w.vel.z = (w.at.z - z0) / dt
+    let g: f64 = ground(w, w.at.x, w.at.z, w.at.y)
+    let foot: f64 = 0.0
+    if i[9] > 0.5 && w.at.y <= g + 0.02 && w.held == 1 { w.fall = -3.1 }
+    w.fall += G * dt
+    w.at.y -= w.fall * dt
+    if w.at.y <= g { if w.fall > 1.0 { foot = std.num.min(w.fall * 0.5, 3.0); w.jolt -= w.fall * 0.5; w.knee_v -= w.fall * 0.55 }; w.at.y = g + (w.at.y - g) * 0.8; w.fall = 0.0; if w.at.y < g - 0.001 { w.at.y += (g - w.at.y) * 0.3 } }
+    if w.at.y < -3.0 { w.at = v(2.0, 0.1, 43.5); w.fall = 0.0 }
+    let v2: f64 = std.f64.sqrt(w.vel.x * w.vel.x + w.vel.z * w.vel.z)
+    let effort: f64 = std.num.clamp((v2 - 1.9) / 1.4, 0.0, 1.0) // walking turns into running
+    let bounce: f64 = p(w, cam.p.HAND_BOB)
+    w.going += (std.num.clamp(v2 / 0.9, 0.0, 1.0) - w.going) * (1.0 - std.f64.exp(-dt * 6.0))
+    // Longer steps and more of them with speed. A stride that has begun is finished.
+    let rate2: f64 = (1.0 + 0.6 * v2) * (1.0 - effort) + (2.45 + 0.07 * v2) * effort
+    let step0: f64 = w.step
+    let last: f64 = std.f64.floor(w.step)
+    if v2 > 0.12 { w.step += dt * rate2 / std.f64.pow(heavy, 0.15) * (0.94 + 0.06 * w.sure); w.stride = v2 / rate2 } else { w.step += (std.f64.floor(w.step) + 0.5 - w.step) * 0.05 }
+    if std.f64.floor(w.step) > last && v2 > 0.12 {
+        // The heel comes down and the body's weight after it, never twice quite the same.
+        w.sure = 0.8 + 0.4 * rand(mut w)
+        let hard: f64 = (0.12 + 0.10 * v2) * w.sure
+        foot = (0.30 + 0.16 * v2) * w.sure * std.f64.sqrt(heavy)
+        w.jolt -= hard * 0.8 * bounce
+        w.knee_v -= hard * 0.34 * bounce * std.f64.sqrt(heavy)
+        w.jolt_p += (rand(mut w) - 0.35) * (0.15 + 0.35 * v2) * bounce * 0.6
+    }
+    w.tired += ((if effort > 0.5 { 1.0 } else { 0.0 }) - w.tired) * dt * (if effort > 0.5 { 0.16 } else { 0.07 })
+    w.air += dt * (0.24 + 0.42 * w.tired)
+    let breath: f64 = p(w, cam.p.BREATH) * (1.0 + 3.0 * w.tired)
+    // The trunk is a heavy thing on hips: it leans forward to get going, back to stop, and into a turn.
+    let ax: f64 = (w.vel.x - v0.x) / dt
+    let az: f64 = (w.vel.z - v0.z) / dt
+    let fore: f64 = ax * std.f64.sin(w.yaw) - az * std.f64.cos(w.yaw)
+    let side: f64 = ax * std.f64.cos(w.yaw) + az * std.f64.sin(w.yaw)
+    let turn: f64 = std.num.clamp((w.yaw - w.yaw0) / dt, -4.0, 4.0) * (0.10 + 0.28 * v2)
+    let most: f64 = p(w, cam.p.BODY_LEAN)
+    let lean0: f64 = w.lean
+    let bank0: f64 = w.bank
+    let knee0: f64 = w.knee
+    w.tall += ((if i[3] > 0.5 { 0.8 } else { 1.62 }) - w.tall) * (1.0 - std.f64.exp(-dt * 7.0))
+    // ---------- The camera, in steps fine enough for a knock ----------
+    let m: f64 = p(w, cam.p.HAND_MASS)
+    let tough: f64 = std.f64.sqrt(1.2 / m)
+    let fh: f64 = p(w, cam.p.HAND_STIFF) * tough
+    let damp: f64 = p(w, cam.p.HAND_DAMP)
+    let trem: f64 = p(w, cam.p.HAND_TREMOR) * tough * (1.0 + effort * 1.5)
+    if i[7] > 0.0 && w.held == 1 {
+        w.held = 0
+        w.rest = 0.0
+        w.alone = 0.0
+        let k: f64 = i[7] * p(w, cam.p.THROW_V)
+        w.mv = add(add(w.mv, mul(w.ax.f, k)), v(0.0, 0.32 * k, 0.0))
+        let s: f64 = i[7] * p(w, cam.p.THROW_SPIN) * TAU
+        w.w = add(w.w, v(s * (rand(mut w) - 0.5) * 2.0, s * (rand(mut w) - 0.5) * 2.0, s * (rand(mut w) - 0.5) * 2.0))
+        w.w = add(w.w, mul(w.ax.r, -s * 0.7))
+    }
+    if i[8] > 0.5 && w.held == 0 { w.held = 2; w.rest = 0.0 }
+    if w.grip < 1.0 && w.held == 1 { w.grip = std.num.min(w.grip + dt / 1.3, 1.0) }
+    w.shake += (i[10] - w.shake) * 0.2
+    let blow: f64 = 0.0
+    let peak: f64 = 0.0
+    let expo: f64 = std.num.min(1.0 / p(w, cam.p.CCD_SHUTTER), dt)
+    let gy: f64 = p(w, cam.p.GYRO) * 0.01
+    let bw: f64 = TAU * p(w, cam.p.GYRO_BW)
+    let rate: f64 = p(w, cam.p.DRUM_RATE)
+    let ring: f64 = TAU * p(w, cam.p.SHOCK_HZ)
+    let ko: u64 = (w.n % 4) * KNOTS * 2
+    let supply: f64 = std.num.clamp((w.volt - 3.9) / 1.1, 0.0, 1.0)
+    let hop: f64 = 0.0
+    for s in 0..SUB {
+        let a: f64 = (s + 1).to_f64() / SUB.to_f64()
+        let before: V = w.mv
+        let extra: f64 = 0.0
+        if w.held == 1 || w.taken > 1.0 {
+            // Knees and hips give like springs, more under more weight.
+            let wk: f64 = TAU * 2.3 / std.f64.sqrt(heavy)
+            w.knee_v += (-wk * wk * w.knee - 0.62 * wk * w.knee_v) * h
+            w.knee += w.knee_v * h
+            let wl: f64 = TAU * 1.15 / std.f64.sqrt(heavy)
+            w.lean_v += (wl * wl * (std.num.clamp(-fore * 0.011, -0.06, 0.06) * most - 0.018 * effort * most - w.lean) - 0.75 * wl * w.lean_v) * h
+            w.lean += w.lean_v * h
+            w.bank_v += (wl * wl * (std.num.clamp(-(turn + side * 0.35) * 0.028, -0.09, 0.09) * most - w.bank) - 0.8 * wl * w.bank_v) * h
+            w.bank += w.bank_v * h
+            for k in 0..3u64 {
+                // A muscle's tremble is noise through a resonance; under it the slow drift of holding still.
+                let wt: f64 = TAU * p(w, cam.p.HAND_HZ) * (1.0 + 0.12 * k.to_f64())
+                w.tr[k + 3] += (noise(mut w) * 260.0 - w.tr[k] * wt * wt - w.tr[k + 3] * wt * 0.35) * h
+                w.tr[k] += w.tr[k + 3] * h
+                w.tr[k + 6] += (noise(mut w) * 0.5 - w.tr[k + 6] * 0.6) * h * 3.0
+            }
+            let gr: f64 = w.grip * w.grip * (3.0 - 2.0 * w.grip)
+            let kx: f64 = TAU * fh * (0.15 + 0.85 * gr)
+            let kr: f64 = TAU * fh * 1.35 * (0.12 + 0.88 * gr)
+            let swg: f64 = std.f64.sin(w.t * TAU * 5.3) * w.shake
+            let sw2: f64 = std.f64.sin(w.t * TAU * 4.1 + 1.0) * w.shake
+            // One stride: the body vaults over a straight leg as it walks, and drops into a bent one and flies as it runs.
+            let st: f64 = step0 + (w.step - step0) * a
+            let ph: f64 = st - std.f64.floor(st)
+            let foot_s: f64 = if std.f64.floor(st).to_u64() % 2 == 0 { 1.0 } else { -1.0 }
+            let over: f64 = std.f64.sin(3.14159265 * ph) * foot_s // over the one foot, then the other
+            let amt: f64 = w.going * bounce
+            let sway: f64 = w.going * p(w, cam.p.GAIT_SWAY)
+            let half_l: f64 = std.num.min(w.stride, 1.1) * (ph - 0.5)
+            let vault: f64 = (std.f64.sqrt(0.81 - half_l * half_l) - 0.9) * 0.52
+            let fly: f64 = -0.040 * std.f64.cos(TAU * (ph - 0.2)) - 0.03
+            let up: f64 = (vault * (1.0 - effort) + fly * effort) * amt * (0.9 + 0.1 * w.sure)
+            let air: f64 = std.f64.sin(TAU * w.air) * breath
+            let idle: f64 = (1.0 - w.going) * p(w, cam.p.GAIT_SWAY)
+            let yaw: f64 = w.yaw0 + (w.yaw - w.yaw0) * a + std.f64.cos(3.14159265 * ph) * foot_s * (0.011 + 0.010 * effort) * sway + trem * (w.tr[0] * 0.010 + w.tr[6] * 0.022) + swg * 0.30
+            let pit: f64 = w.pitch0 + (w.pitch - w.pitch0) * a + w.lean + w.knee * 0.28 + std.f64.sin(TAU * ph - 0.6) * (0.0055 + 0.009 * effort) * amt + air * 0.0022 + trem * (w.tr[1] * 0.010 + w.tr[7] * 0.020) + sw2 * 0.22
+            let rol: f64 = w.bank + over * (0.013 + 0.010 * effort) * sway + std.f64.sin(w.t * 0.9) * 0.004 * idle + trem * (w.tr[2] * 0.006 + w.tr[8] * 0.018) + swg * sw2 * 0.3
+            let to: Axes = aim(yaw, pit, rol)
+            let base: V = if w.taken > 1.0 { w.his } else { v(w.at.x - w.vel.x * dt * (1.0 - a), w.at.y, w.at.z - w.vel.z * dt * (1.0 - a)) }
+            // Each heel brakes the body a little and each toe sends it on.
+            let surge: f64 = -std.f64.sin(TAU * ph) * 0.017 * amt * (1.0 + 0.5 * effort)
+            let eye: V = add(add(base, v(to.f.x * (surge - w.lean * 0.5), w.tall + up + w.knee + air * 0.004 + trem * w.tr[7] * 0.004, to.f.z * (surge - w.lean * 0.5))), mul(to.r, over * (0.024 - 0.008 * effort) * sway + std.f64.sin(w.t * 0.9) * 0.012 * idle + 0.05 + swg * 0.05))
+            let tv: V = if w.taken > 1.0 { v(0.0, 0.0, 0.0) } else { v(w.vel.x, -w.fall, w.vel.z) }
+            let f: V = add(mul(sub(eye, w.pos), kx * kx), mul(sub(tv, w.mv), 2.0 * damp * kx))
+            let cap: f64 = 90.0
+            let fl: f64 = len(f)
+            if fl > cap { f = mul(f, cap / fl) }
+            f.y += w.jolt * 46.0
+            w.jolt -= w.jolt * h * 70.0
+            w.mv = add(w.mv, mul(f, h))
+            let e: V = mul(add(add(cross(w.ax.r, to.r), cross(w.ax.u, to.u)), cross(w.ax.f, to.f)), 0.5)
+            let tw: V = v(0.0, -(w.yaw - w.yaw0) / dt, 0.0)
+            let al: V = add(mul(e, kr * kr), mul(sub(tw, w.w), 2.0 * damp * kr))
+            al = add(al, mul(w.ax.r, w.jolt_p * 70.0))
+            w.jolt_p -= w.jolt_p * h * 60.0
+            w.w = add(w.w, mul(al, h))
+        } else {
+            w.mv.y -= G * h
+            if w.rest > 0.4 && w.held == 0 && len(w.mv) < 0.05 { w.w = mul(w.w, 1.0 - h * 20.0) }
+        }
+        let b: f64 = knock(mut w, h)
+        if b > 0.25 { extra = b / 0.0022 / G; blow = std.num.max(blow, b) }
+        w.pos = add(w.pos, mul(w.mv, h))
+        w.ax = spin(w.ax, w.w, h)
+        let ac: V = mul(sub(w.mv, before), 1.0 / h)
+        let gs: f64 = std.num.min(len(ac) / G, 40.0) * (if b > 0.0 { 0.2 } else { 1.0 }) + extra
+        peak = std.num.max(peak, gs)
+        w.acc[s] = ((ac.y + ac.x * 0.4 + ac.z * 0.4) / G * (if b > 0.0 { 0.3 } else { 1.0 }) + extra * (if s % 2 == 0 { 1.0 } else { -0.8 })).to_f32()
+        // ---------- The drum: a flywheel in a case that turns, held to its rate by a servo ----------
+        let wa: f64 = dot(w.w, w.ax.u) * 0.93 + dot(w.w, w.ax.r) * 0.36
+        let alpha: f64 = (wa - w.w_last) / h
+        w.w_last = wa
+        for k in 0..KNOTS / SUB {
+            let hk: f64 = h * SUB.to_f64() / KNOTS.to_f64()
+            let hold: f64 = bw * (0.15 + 0.85 * supply)
+            w.dv += (alpha / (TAU * rate) * 1e6 * gy + (1.0 - supply) * 9000.0 - 1.4 * hold * w.dv - hold * hold * w.dt_us) * hk
+            w.dt_us = std.num.clamp(w.dt_us + w.dv * hk, -100.0, 3000.0)
+            if w.dt_us <= -100.0 && w.dv < 0.0 { w.dv = 0.0 }
+            // Tape between its guides is a spring: a knock throws it off the drum, and it rings on its way back.
+            w.lift_v += (std.num.max(gs - 1.5, 0.0) * p(w, cam.p.SHOCK_LIFT) * ring * ring - 0.5 * ring * w.lift_v - ring * ring * w.lift) * hk
+            w.lift = std.num.clamp(w.lift + w.lift_v * hk, -3.0, 12.0)
+            let o: u64 = ko + ((s * (KNOTS / SUB)) + k) * 2
+            w.knots[o] = w.dt_us.to_f32()
+            w.knots[o + 1] = std.num.max(w.lift, 0.0).to_f32()
+        }
+        w.wow += (alpha * 0.00035 * p(w, cam.p.WOW_SHAKE) * 0.01 - w.wow * 14.0) * h * 8.0
+        w.t += h
+        // Where the lens was while the shutter was open: eight places.
+        let left: f64 = dt - (s + 1).to_f64() * h
+        let open: f64 = expo - left
+        let kp: f64 = open / expo * 7.0
+        if kp >= hop && hop < 7.5 && kp >= -0.001 {
+            let sh: Axes = if p(w, cam.p.STEADY) > 0.5 { steadied(w) } else { w.ax }
+            for q in hop.to_u64()..std.num.min(std.f64.floor(kp + 0.0001).to_u64() + 1, 8) {
+                put(mut w, 24 + q * 4, w.pos.x, w.pos.y, w.pos.z, 0.0)
+                put(mut w, 25 + q * 4, sh.r.x, sh.r.y, sh.r.z, 0.0)
+                put(mut w, 26 + q * 4, sh.u.x, sh.u.y, sh.u.z, 0.0)
+                put(mut w, 27 + q * 4, sh.f.x, sh.f.y, sh.f.z, 0.0)
+                hop = q.to_f64() + 1.0
+            }
+        }
+    }
+    let sl: f64 = 1.0 - std.f64.exp(-dt * TAU * p(w, cam.p.STEADY_HZ))
+    let sf: V = unit(step3(w.slow_ax.f, w.ax.f, sl))
+    let sr: V = unit(cross(sf, step3(w.slow_ax.u, w.ax.u, sl)))
+    w.slow_ax = Axes { r: sr, u: cross(sr, sf), f: sf }
+    if w.held == 0 { if len(w.mv) < 0.12 && len(w.w) < 0.4 { w.rest += dt; if w.rest > 0.5 { w.mv = mul(w.mv, 0.6); w.w = mul(w.w, 0.6) } } else { w.rest = 0.0 } }
+    if blow > 2.0 {
+        // A fall leaves its mark on the lens.
+        let d: f64 = (blow - 2.0) * 0.012 * p(w, cam.p.CAM_WEAK)
+        w.hurt = add(w.hurt, v((rand(mut w) - 0.5) * d * 0.1, (rand(mut w) - 0.5) * d * 0.1, 0.0))
+    }
+    // ---------- Power ----------
+    let lampon: bool = p(w, cam.p.LAMP) > 0.5 && w.dead <= 0.0
+    let charge: f64 = p(w, cam.p.BAT_CHARGE) * 0.01
+    let emf: f64 = 5.0 + 1.35 * std.f64.pow(charge, 0.35) + 0.35 * charge - 0.7 * std.f64.exp(-charge * 30.0)
+    let zoom: f64 = if w.dead > 0.0 { 0.0 } else { i[6] }
+    let watts: f64 = if w.dead > 0.0 { 0.4 } else { 5.6 + (if lampon { p(w, cam.p.LAMP_W) } else { 0.0 }) + std.f64.abs(zoom) * 1.3 + (if w.af_step > 0.1 { 0.5 } else { 0.0 }) }
+    if peak > p(w, cam.p.BAT_BOUNCE) { w.open = std.num.min(w.open + 0.004 * peak / p(w, cam.p.BAT_BOUNCE), 0.12) }
+    let r: f64 = p(w, cam.p.BAT_R) * (1.0 + 1.5 * std.f64.exp(-charge * 12.0)) + p(w, cam.p.BAT_CONTACT)
+    let cap: f64 = p(w, cam.p.PSU_CAP) * 1e-6
+    let lowest: f64 = 20.0
+    for _s in 0..32u64 {
+        let hs: f64 = dt / 32.0
+        w.amps = watts / std.num.max(w.volt, 2.5)
+        let inn: f64 = if w.open > 0.0 { 0.0 } else { (emf - w.volt) / r }
+        w.open = std.num.max(w.open - hs, 0.0)
+        // The capacitor's own time is short against the step, so it is taken to its end.
+        if w.open > 0.0 { w.volt = std.num.max(w.volt - w.amps / cap * hs, 0.0) } else { let e: f64 = emf - w.amps * r; w.volt = e + (w.volt - e) * std.f64.exp(-hs / (r * cap)) }
+        lowest = std.num.min(lowest, w.volt)
+        if inn < -100.0 { w.volt = emf }
+    }
+    w.low = if emf - w.amps * r < 5.45 { 1.0 } else { 0.0 }
+    if w.dead > 0.0 { w.dead -= dt; if emf - w.amps * r < 4.75 { w.dead = std.num.max(w.dead, 0.5) } } else if lowest < 4.0 { w.dead = 1.1; w.gain = 1.0; w.stop = 8.0 }
+    w.v[cam.p.BAT_CHARGE] = std.num.max(w.v[cam.p.BAT_CHARGE] - w.amps * dt / 3600.0 / 1.4 * 100.0, 0.0)
+    if i[21] > 0.5 { w.v[cam.p.BAT_CHARGE] = 100.0; w.dead = 0.6 }
+    let sup: f64 = if w.dead > 0.0 { 0.0 } else { std.num.clamp((lowest - 3.9) / 0.9, 0.0, 1.0) }
+    // ---------- Zoom, iris, gain, white, focus ----------
+    if std.f64.abs(w.v[cam.p.LENS_MM] - w.mm) > 0.001 && zoom == 0.0 { w.mm += std.num.clamp(w.v[cam.p.LENS_MM] - w.mm, -40.0 * dt, 40.0 * dt) }
+    if zoom != 0.0 { w.mm = std.num.clamp(w.mm * std.f64.pow(p(w, cam.p.ZOOM_SPEED), zoom * dt), 4.0, 60.0); w.v[cam.p.LENS_MM] = w.mm }
+    let wide: f64 = p(w, cam.p.LENS_F) * (1.0 + (w.mm - 4.0) * 0.012)
+    let iris: f64 = p(w, cam.p.LENS_STOP)
+    if i[17] > 0.5 && w.dead <= 0.0 {
+        let aimed: f64 = std.f64.pow(p(w, cam.p.AE_LEVEL) * 0.01, 1.0 / p(w, cam.p.CAM_GAMMA))
+        let e: f64 = std.num.clamp(std.f64.ln(aimed / std.num.max(i[11] * (1.0 + i[13] * 2.0), 1e-5)) / 0.6931, -4.0, 4.0)
+        let mv: f64 = std.num.clamp(e * 0.22, -1.0, 1.0) * p(w, cam.p.AE_SPEED) * dt * 3.0
+        let most: f64 = p(w, cam.p.AGC_MAX) / 6.02
+        // Opening costs nothing, gain brings noise: so the iris goes first and comes back last.
+        let gs: f64 = std.f64.ln(w.gain) / 0.6931
+        if p(w, cam.p.LENS_IRIS) > 0.5 { gs = std.num.clamp(gs + mv, 0.0, most) } else {
+            let st: f64 = 2.0 * std.f64.ln(w.stop) / 0.6931
+            let wd: f64 = 2.0 * std.f64.ln(wide) / 0.6931
+            if mv > 0.0 { if st > wd + 0.001 { st = std.num.max(st - mv, wd) } else { gs = std.num.min(gs + mv, most) } } else { if gs > 0.001 { gs = std.num.max(gs + mv, 0.0) } else { st = std.num.min(st - mv, 10.0) } }
+            gs = std.num.min(gs, most)
+            w.stop = std.f64.exp(st * 0.6931 * 0.5)
+        }
+        w.gain = std.f64.exp(gs * 0.6931)
+        if p(w, cam.p.WB_MODE) == 0.0 {
+            let k: f64 = 0.02
+            w.wr += (std.num.clamp(std.f64.pow(i[15] / std.num.max(i[14], 1e-6), 0.85), 0.45, 2.2) - w.wr) * k
+            w.wb += (std.num.clamp(std.f64.pow(i[15] / std.num.max(i[16], 1e-6), 0.85), 0.45, 2.6) - w.wb) * k
+        }
+        if p(w, cam.p.AF_MODE) == 0.0 {
+            // It cannot see distance, only whether the middle gets sharper: so it walks uphill, and wanders when there is nothing to see.
+            let sharp: f64 = i[12] / std.num.max(i[11] * i[11], 1e-4)
+            let sm: f64 = w.af_last + (sharp - w.af_last) * 0.35
+            if w.af_step > 0.04 {
+                w.diop += w.af_dir * w.af_step * p(w, cam.p.AF_SPEED) * dt * 3.0
+                if sm > w.af_best { w.af_best = sm } else if sm < w.af_best * 0.93 { w.af_dir = -w.af_dir; w.af_step *= 0.55; w.af_best = sm }
+                w.af_wait += dt
+                if w.af_wait > 4.0 { w.af_step *= 0.97 }
+                if w.diop > 3.3 || w.diop < 0.0 { w.diop = std.num.clamp(w.diop, 0.0, 3.3); w.af_dir = -w.af_dir; w.af_best = sm }
+            } else if sm < w.af_best * 0.55 || sm > w.af_best * 1.9 { w.af_step = 0.6; w.af_best = sm; w.af_wait = 0.0 }
+            w.af_last = sm
+        }
+    }
+    if p(w, cam.p.AF_MODE) > 0.5 { w.diop += std.num.clamp(1.0 / p(w, cam.p.FOCUS_M) - w.diop, -4.0 * dt, 4.0 * dt); w.af_step = 0.0 }
+    let mode: u64 = p(w, cam.p.WB_MODE).to_u64()
+    if mode == 1 { w.wr = 0.86; w.wb = 1.24 }
+    if mode == 2 { w.wr = 1.35; w.wb = 0.72 }
+    if mode == 3 { w.wr = p(w, cam.p.WB_R); w.wb = p(w, cam.p.WB_B) }
+    let stop: f64 = if p(w, cam.p.LENS_IRIS) > 0.5 { std.num.max(iris, wide) } else { std.num.max(w.stop, wide) }
+    w.stop = stop
+    // ---------- What goes on ----------
+    let odd: f64 = p(w, cam.p.MALL_ODD) * 0.01
+    around(mut w, odd, dt)
+    // ---------- For the shaders ----------
+    let rows: f64 = i[19]
+    let wa: f64 = if p(w, cam.p.LENS_WIDE) > 0.5 { 0.66 } else { 1.0 }
+    let tx: f64 = 2.4 / (w.mm * wa) * (if p(w, cam.p.STEADY) > 0.5 { 0.88 } else { 1.0 })
+    put(mut w, 0, 768.0, rows * 0.5, rows, (w.n % 2).to_f64())
+    put(mut w, 1, i[20], (w.n % 1000003).to_f64() + 1.0, tx, tx * 0.75)
+    put(mut w, 2, 1.0 / std.num.max(w.diop, 0.012), w.mm * 0.001 / stop * 0.5, p(w, cam.p.LENS_DIST) * 0.01, p(w, cam.p.LENS_VIG) * 0.0064)
+    let el: f64 = 4.4e8 * p(w, cam.p.CCD_QE) * 0.01 * expo / (stop * stop)
+    put(mut w, 3, el, p(w, cam.p.CCD_READ), p(w, cam.p.CCD_WELL) * 1000.0, p(w, cam.p.CCD_SMEAR) * 0.01)
+    put(mut w, 4, p(w, cam.p.CCD_DARK) * std.f64.pow(2.0, (p(w, cam.p.CCD_TEMP) - 25.0) / 8.0), 0.0, w.gain, p(w, cam.p.CAM_GAMMA))
+    put(mut w, 5, w.wr, w.wb, p(w, cam.p.CAM_DETAIL) * 0.01, p(w, cam.p.CAM_CHROMA) * 0.01)
+    put(mut w, 6, 5.0, p(w, cam.p.CAM_KNEE) * 0.01, p(w, cam.p.CAM_SETUP) / 700.0, p(w, cam.p.CAM_NOISE) / 700.0 * (1.0 + (1.0 - sup) * 12.0) + std.f64.abs(zoom) * 0.0015)
+    let f: f64 = p(w, cam.p.PSU_KHZ) * 1000.0
+    w.ph = (w.ph + f * dt) % 1.0
+    put(mut w, 7, p(w, cam.p.PSU_RIPPLE) / 700.0 * (0.4 + w.amps * 0.6) * (1.0 + (1.0 - sup) * 8.0), f * 52.6e-6 / 768.0, (f * 63.556e-6) % 1.0, w.ph)
+    let e1: f64 = w.t % 3600.0
+    let e0: f64 = e1 - expo
+    let hall: f64 = p(w, cam.p.MALL_LIGHTS) * 0.01 * (1.0 - w.sag)
+    let shops: f64 = p(w, cam.p.MALL_SHOPS) * 0.01
+    let l: [f64; 8] = [hall * swing(w, 0.0, e0, e1), hall * swing(w, 2.09, e0, e1), hall * 1.1 * swing(w, 4.19, e0, e1), shops * 0.8 * swing(w, 2.09, e0, e1), hall * 1.1 * swing(w, 0.0, e0, e1), hall * 1.1 * swing(w, 4.19, e0, e1), p(w, cam.p.MALL_SKY) * 0.0005, hall * w.bad[0]]
+    if w.out > 0.0 { l[w.out_g] *= 0.02; if w.out_g == 0 { l[7] *= 0.3 } }
+    put(mut w, 8, l[0], l[1], l[2], l[3])
+    put(mut w, 9, l[4], l[5], l[6], l[7])
+    let cr: [f64; 24] = [1.0, 0.95, 0.80, 1.0, 0.96, 0.84, 1.0, 0.82, 0.60, 1.0, 0.90, 0.74, 1.0, 0.86, 0.62, 0.88, 1.0, 0.82, 0.42, 0.56, 1.0, 0.86, 0.98, 0.90]
+    for k in 0..8u64 { put(mut w, 10 + k, cr[k * 3], cr[k * 3 + 1], cr[k * 3 + 2], 0.0) }
+    let glow: f64 = if lampon { p(w, cam.p.LAMP_W) * 0.011 * std.f64.pow(std.num.clamp(w.volt / 6.2, 0.0, 1.2), 3.4) } else { 0.0 }
+    put(mut w, 18, glow, 0.86, 0.0, p(w, cam.p.LENS_VEIL) * 0.01)
+    put(mut w, 20, w.him.x, w.him.y, w.him.z, w.him_yaw)
+    put(mut w, 21, if w.him_on { 1.0 } else { 0.0 }, 0.0, w.t % 1000.0, 0.0)
+    put(mut w, 22, 0.0, 0.0, 0.0, sup)
+    let ti: f64 = p(w, cam.p.LENS_TILT) * 0.01
+    put(mut w, 23, std.num.clamp(w.hurt.x + ti * 0.9, -0.95, 0.95), std.num.clamp(w.hurt.y - ti * 0.5, -0.95, 0.95), 0.0, 0.0)
+    tell(mut w, foot, blow, zoom, dt)
+    w.n += 1
+}
+fn steadied(w: World) -> Axes {
+    // The prism in front can only bend so far.
+    let d: V = sub(w.slow_ax.f, w.ax.f)
+    let l: f64 = len(d)
+    let k: f64 = if l > 0.05 { 0.05 / l } else { 1.0 }
+    let f: V = unit(add(w.ax.f, mul(d, k)))
+    let r: V = unit(cross(f, w.ax.u))
+    Axes { r: r, u: cross(r, f), f: f }
+}
+/// Lamps that fail, and somebody who is only ever somewhere else.
+fn around(mut w: World, odd: f64, dt: f64) {
+    // A tube that will not strike: on for a while, then a stutter.
+    w.bad[1] -= dt
+    if w.bad[1] <= 0.0 { w.bad[2] = 1.0 - w.bad[2]; w.bad[1] = if w.bad[2] > 0.5 { 0.3 + rand(mut w) * 1.6 } else { 1.0 + rand(mut w) * 7.0 } }
+    let level: f64 = 1.0
+    if w.bad[2] > 0.5 && p(w, cam.p.MALL_BAD) > 0.5 { level = if rand(mut w) < 0.42 { 0.9 } else { 0.06 } }
+    w.bad[0] = if level > w.bad[0] { level } else { w.bad[0] + (level - w.bad[0]) * 0.6 }
+    if odd <= 0.0 { w.out = 0.0; w.him_on = false; w.sag += (0.0 - w.sag) * 0.05; w.taken = 0.0; return }
+    // Every so often a whole stretch goes dark, and the music feels it.
+    w.out -= dt
+    w.out_next -= dt * (0.4 + odd)
+    if w.out_next <= 0.0 {
+        w.out_next = 35.0 + rand(mut w) * 70.0
+        w.out = 3.0 + rand(mut w) * 10.0 * odd
+        w.out_g = if w.at.z > 11.0 { 0 } else if w.at.z < -47.0 { 4 } else if w.at.z < -11.0 { 1 } else { 2 }
+        if w.at.x > 6.3 && w.at.z > 27.0 && w.at.z < 31.0 { w.out_g = 5 }
+    }
+    w.sag += ((if w.out > 0.0 { 0.12 } else { 0.0 }) - w.sag) * 0.03
+    // He stands still while you look.
+    let eye: V = v(w.him.x, w.him.y + 1.5, w.him.z)
+    let mm: f64 = std.num.max(w.mm * 0.66, 2.5)
+    let edge: f64 = 1.0 / std.f64.sqrt(1.0 + (2.9 / mm) * (2.9 / mm)) * 0.96
+    let see: bool = w.him_on && insight(w, eye, edge)
+    let d: f64 = len(sub(eye, w.pos))
+    if see { w.unseen = 0.0; w.seen += dt } else { w.unseen += dt }
+    if (w.unseen > w.him_next || !w.him_on && w.unseen > 4.0) && !see {
+        let best: f64 = -1.0
+        let to: V = w.him
+        for _k in 0..8u64 {
+            let s: V = spot((rand(mut w) * 25.99).to_u64())
+            let l: f64 = len(sub(s, w.pos))
+            // Nearer the longer this goes on.
+            let like: f64 = std.num.max(30.0 - w.t * 0.08 * odd - w.seen * 0.8, 9.0)
+            let q: f64 = 1.0 / (1.0 + std.f64.abs(l - like))
+            if l > 7.0 && q > best && !insight(w, v(s.x, s.y + 1.3, s.z), edge) { best = q; to = s }
+        }
+        if best > 0.0 { w.him = to; w.him_on = true; w.unseen = 0.0; w.him_next = 5.0 + rand(mut w) * 16.0 * (1.2 - odd) }
+    }
+    if !see || d > 14.0 { w.him_yaw = std.f64.atan2(w.pos.x - w.him.x, w.pos.z - w.him.z) }
+    // Leave the camera on the floor long enough, and somebody picks it up.
+    if w.held == 0 && w.rest > 0.5 {
+        w.alone += dt
+        let wait: f64 = 34.0 - 18.0 * odd
+        if w.alone > wait && w.taken == 0.0 { w.taken = 0.01; w.his = v(w.pos.x - w.ax.f.x * 11.0, w.pos.y, w.pos.z - w.ax.f.z * 11.0); w.him_on = false; w.his_step = 0.0 }
+    } else if w.held != 0 { w.alone = 0.0; w.taken = 0.0 }
+    if w.taken > 0.0 && w.held == 0 {
+        let to: V = v(w.pos.x - w.his.x, 0.0, w.pos.z - w.his.z)
+        if w.taken < 1.0 {
+            if len(to) > 0.6 { w.his = add(w.his, mul(unit(to), 0.85 * dt)) } else { w.taken = 1.01; w.grip = 0.02; w.his.y = ground(w, w.his.x, w.his.z, w.pos.y + 0.2); w.yaw = std.f64.atan2(w.at.x - w.pos.x, -(w.at.z - w.pos.z)); w.yaw0 = w.yaw; w.pitch = -0.05; w.pitch0 = -0.05; w.tall = 1.95 }
+        } else {
+            w.taken += dt
+            w.grip = std.num.min(w.grip + dt / 3.0, 1.0)
+            w.tall = 1.95
+            w.his = add(w.his, v(std.f64.sin(w.yaw) * 0.45 * dt, 0.0, -std.f64.cos(w.yaw) * 0.45 * dt))
+            if w.taken > 9.0 { w.taken = 0.0; w.alone = -40.0; w.rest = 0.0 }
+        }
+    }
+}
+/// What the microphone needs to know: where it is and faces, how it moves, each source and how much stands in between, and what just happened.
+fn tell(mut w: World, foot: f64, blow: f64, zoom: f64, dt: f64) {
+    let here: cam.mall.P3 = cam.mall.P3 { x: w.pos.x, y: w.pos.y, z: w.pos.z }
+    let a: [f64; 32] = [w.pos.x, w.pos.y, w.pos.z, w.ax.r.x, w.ax.r.y, w.ax.r.z, w.ax.f.x, w.ax.f.y, w.ax.f.z, len(w.mv), foot, blow, zoom, if w.af_step > 0.04 { 1.0 } else { 0.0 }, w.wow, if w.dead > 0.0 { 0.0 } else { 1.0 }, w.at.x, w.at.y + 0.02, w.at.z, w.bad[0], w.sag, w.w.x * w.w.x + w.w.y * w.w.y + w.w.z * w.w.z, w.mall.speakers.len().to_f64(), if w.out > 0.0 { 1.0 } else { 0.0 }, w.his.x, w.his.y, w.his.z, 0.0, dt, if w.held == 1 { 1.0 } else { 0.0 }, w.t % 1000.0, 0.0]
+    if w.taken > 0.0 && w.taken < 1.0 || w.taken > 1.5 { let b: f64 = std.f64.floor(w.his_step); w.his_step += dt * 1.25; if std.f64.floor(w.his_step) > b { a[27] = 0.8 } }
+    // Steps that are not yours, when you stop to listen.
+    else if w.him_on && w.unseen > 2.0 && p(w, cam.p.MALL_ODD) > 15.0 && w.held == 1 && len(w.vel) < 0.3 { let b: f64 = std.f64.floor(w.his_step); w.his_step += dt * 0.9; a[24] = w.him.x; a[25] = w.him.y; a[26] = w.him.z; if std.f64.floor(w.his_step) > b && (w.his_step % 23.0) < 5.0 { a[27] = 0.4 } }
+    for k in 0..32u64 { w.say[k] = a[k].to_f32() }
+    // Sixteen loudspeakers at most, then the fountain, two failing tubes, and the air plant.
+    if w.n % 4 == 0 {
+        for k in 0..16u64 {
+            let o: u64 = 32 + k * 4
+            if k < w.mall.speakers.len() { let s: cam.mall.P3 = w.mall.speakers[k]; w.say[o] = s.x.to_f32(); w.say[o + 1] = s.y.to_f32(); w.say[o + 2] = s.z.to_f32(); w.say[o + 3] = cam.mall.between(w.mall, here, cam.mall.P3 { x: s.x, y: s.y - 0.1, z: s.z }).to_f32() }
+        }
+        let q: [f64; 15] = [0.0, 1.4, 0.0, 2.4, 4.1, 24.4, -2.4, 4.1, -22.0, 0.0, 8.6, 9.0, 16.1, 2.5, 29.0]
+        for k in 0..5u64 { let o: u64 = 96 + k * 4; w.say[o] = q[k * 3].to_f32(); w.say[o + 1] = q[k * 3 + 1].to_f32(); w.say[o + 2] = q[k * 3 + 2].to_f32(); w.say[o + 3] = cam.mall.between(w.mall, here, cam.mall.P3 { x: q[k * 3], y: q[k * 3 + 1] - 0.05, z: q[k * 3 + 2] }).to_f32() }
+        w.say[116] = cam.mall.between(w.mall, here, cam.mall.P3 { x: w.say[24].to_f64(), y: w.say[25].to_f64() + 0.1, z: w.say[26].to_f64() }).to_f32()
+    }
+    for k in 0..SUB { w.say[128 + k] = w.acc[k] }
+}
+/// For the page: 0 to 2 where, 3 held, 4 focal length, 5 stop, 6 gain in dB, 7 focus in m, 8 volts, 9 charge, 10 low, 11 dead, 12 g just now, 13 drum's error in us,
+/// 14 whether he is there and 15 to 17 where, 18 how long unseen, 19 speed, 20 yaw, 21 dark, 22 picked up by somebody.
+pub fn look(w: World, mut o: [f64]) {
+    let g: f64 = 0.0
+    for k in 0..SUB { g = std.num.max(g, std.f64.abs(w.acc[k].to_f64())) }
+    let a: [f64; 23] = [w.pos.x, w.pos.y, w.pos.z, w.held.to_f64(), w.mm, w.stop, 8.686 * std.f64.ln(w.gain), 1.0 / std.num.max(w.diop, 0.012), w.volt, w.v[cam.p.BAT_CHARGE], w.low, w.dead, g, w.dt_us, if w.him_on { 1.0 } else { 0.0 }, w.him.x, w.him.y, w.him.z, w.unseen, len(w.mv), w.yaw, if w.out > 0.0 { 1.0 } else { 0.0 }, w.taken]
+    for k in 0..std.num.min(o.len(), 23) { o[k] = a[k] }
+}
+pub fn mend(mut w: World) { w.hurt = v(0.0, 0.0, 0.0) }

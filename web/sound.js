@@ -18,7 +18,7 @@ export class Sound {
   /** How things stand, for whoever hears them. */
   state(L, slow, kind) {
     const { x } = this.g.sim, g = this.g; x.cv_near(g.h, this.near, 8); x.cv_scan(g.h, this.scan, 8); const m = x.memory.buffer, q = new Float64Array(m, this.scan, 8);
-    return { v: Float64Array.from(g.sim.v), near: new Float64Array(m, this.near, 8).slice(0, 7), lum: this.lum, st: Float64Array.of(L[0], L[1], L[3], L[9], kind, L[6], L[7], this.beam, q[0], q[1], q[2], q[3], q[4], q[5], q[6], L[2], slow) };
+    return { v: Float64Array.from(g.sim.v), near: new Float64Array(m, this.near, 8).slice(0, 7), lum: this.lum, st: Float64Array.of(L[0], L[1], L[3], L[9], kind, L[6], L[7], this.beam, q[0], q[1], q[2], q[3], q[4], q[5], q[6], L[2], slow, this.wire ? 1 : 0) };
   }
   /** The beam's current line by line, for what leaks from picture to sound. */
   async peek() { if (this.busy) return; this.busy = true; try { const L = await this.g.read('L', 32768, 16640), u = new Uint32Array(L.buffer), o = new Float32Array(262); let s = 0; for (let i = 0; i < 262; i++) { const a = 256 + ((u[5] - 300 + i) & 1023) * 16, k = Math.min(261, Math.max(0, L[a + 3] | 0)); o[k] = L[a + 13]; s += L[a + 13]; } this.lum = o; this.beam = s / 262; } catch { /* the device went */ } this.busy = false; }

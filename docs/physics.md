@@ -21,6 +21,21 @@ Nothing on the screen is drawn as an effect. Snow, tracking bars, dot crawl, fla
 | Light | Two-part phosphor decay, burn, reflection inside the glass, exposure time | `glass.wgsl`, `scene.wgsl` |
 | Sound | Biased linear track, Hi-Fi FM carriers with companding, TV sound carrier, speaker, machine noise | `sim/audio.blood` |
 
+The camcorder comes before all of this. Its recorder and tape are the ones above, with the recording heads two tracks ahead of the playing ones.
+
+| Stage | What is computed | Where |
+|---|---|---|
+| Person | A mass on legs. Walking vaults over a straight leg, running drops into a bent one; knees and trunk are damped springs; steps vary, and effort quickens the breath | `cam/world.blood` |
+| Camera body | Held by springs in six directions, with tremor. Let go, it is a rigid box that bounces and slides on eight corners. 64 steps a field | `cam/world.blood` |
+| Drum in the hand | A flywheel in a case that turns: angular acceleration about its axis against the servo. The lateness decides where on the tape each part of the signal lands | `cam/world.blood`, `lay` in `signal.wgsl` |
+| Knocks | The tape rings on its guides and lifts off the head, so the recording field no longer reaches it. Battery contacts open, and the supply lives off its capacitor | `cam/world.blood`, `magnetize` in `signal.wgsl` |
+| The mall's light | Rays from every surface to the lamps and to each other, eight groups of lamps apart, so each can flicker or fail | `web/wgsl/mall.wgsl` |
+| Lens | Rays through the opening and over the time the shutter is open: depth of field, motion blur, distortion, vignetting, scattered light | `mall.wgsl` |
+| Chip | Cyan, yellow, magenta, and green cells read in pairs of rows; full well, shot noise, dark charge that doubles every 8 degrees, smear down the columns | `mall.wgsl` |
+| Camera circuits | Color from the difference of neighbors, one color difference a line; white balance, knee, gamma, sharpening, converter ripple | `mall.wgsl` |
+| Motors | Iris then gain, white balance, and a focus that climbs toward sharper, all from what the chip saw a few fields ago | `cam/world.blood` |
+| Microphone | Every loudspeaker with its own delay, floor reflection, air loss, and walls in between; a reverberant field from Sabine's formula; two cardioid capsules; handling, wind, and motor noise; clipping and automatic level | `cam/mic.blood` |
+
 ## Numbers and their sources
 
 | Quantity | Value | Source |
@@ -34,7 +49,7 @@ Nothing on the screen is drawn as an effect. Snow, tracking bars, dot crawl, fla
 | One-color phosphors | P3 peaks at 602 nm and lasts about 13 ms. P11 peaks at 460 nm and lasts under 1 ms. P39 peaks at 525 nm and lasts long | [Phosphor table](https://en.wikipedia.org/wiki/Phosphor#Standard_phosphor_types). Their exact screen colors, brightness, and P39's 0.13 s tail are estimates |
 | Red and green phosphor decay to 10% | about 850 µs and 35 µs | [AST phosphor table](https://www-group.slac.stanford.edu/tf/nlcta/PEP-LER/AST%20-%20Phosphors.htm). Published tables disagree, so take these as approximate |
 
-Not confirmed by a source I could read, and set from general knowledge: track pitch (58, 29, and 19.3 µm), the 6 degree azimuth, coating coercivity and thickness, gun and yoke geometry, how much of the mask's warming its springs take up (nine tenths), slow phosphor tails, sync timings, the levels of each interference source, and the Hi-Fi details. The sound model works at baseband, so the Hi-Fi carriers' own frequencies never enter it.
+Not confirmed by a source I could read, and set from general knowledge: track pitch (58, 29, and 19.3 µm), the 6 degree azimuth, coating coercivity and thickness, gun and yoke geometry, how much of the mask's warming its springs take up (nine tenths), slow phosphor tails, sync timings, the levels of each interference source, and the Hi-Fi details. Everything about the camcorder and its mall is from general knowledge too: chip, lens, battery, drum, gait, and sound levels. The sound model works at baseband, so the Hi-Fi carriers' own frequencies never enter it.
 
 ## Measured
 
@@ -50,6 +65,7 @@ Run these from the project folder. Each prints what it expected and what it got.
 | `node tests/hands.mjs` | Knobs, plugs, magnets, sound, video files, saving, eject |
 | `node tests/easy.mjs` | The plain controls, a video put on the tape, copying, pausing, typing on the toy computer, phosphor colors and fading, bars from a call |
 | `node tests/save.mjs` | A saved video has every field, with picture and sound within 0.08 seconds of the original: from a tape copy shorter than the video, in PAL, and with no tape. Needs ffmpeg |
+| `node tests/walk.mjs` | A step lifts the head 6 cm, 1.8 steps a second, and 2.7 running. A quick swing makes the drum 300 µs late, and not at all without its inertia. Thrown, it lands, loses power, and can be picked up. Sounds change sides when you turn. All 87 settings do something |
 | `node tests/rope.mjs` | Cables come to rest and stay there |
 | `node tests/look_all.mjs` | Every setup's look can be exported |
 | `node tests/look_compare.mjs "setup" out.png` | A picture on the simulated screen beside the same one through its exported look |
@@ -69,4 +85,7 @@ Run these from the project folder. Each prints what it expected and what it got.
 - **Four heads.** The second pair sits right beside the first, and in pause and search the deck takes whichever of the two is louder. In LP, a delay stands in for the head spacing that lines the two up.
 - **Tape copies** go straight from one deck to the other, with no cable between. Both decks have the same settings and share one drum, so their wobble is the same, and each copy is 0.1 seconds shorter. The linear sound is brought back to its level at the usual bias.
 - **Saved videos** show the screen straight on, at 1440 by 1080, one picture for each field. A video longer than the tape goes through in pieces, so the tape's marks come around again with each. Sound is left out past ten minutes.
+- **The camcorder's drum.** Past 150 µs late its servo is taken to slip to the next pulse, so the picture jumps instead of losing its tracks altogether. The tape in the camera is never pulled off its track by a knock, only off the head.
+- **Walking** is a cycle shaped to look like a person's, on springs that are solved. No muscles are simulated.
+- **The mall** keeps its light at points 20 cm to a meter apart, so small shadows are soft. A mirror shows one reflection, and rough metal none. Walls between you and a sound dull it, but it does not bend around corners.
 - **Opened TV.** Lifting a case off changes the view, not the shielding.

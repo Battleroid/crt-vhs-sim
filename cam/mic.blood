@@ -1,0 +1,385 @@
+namespace cam.mic
+// What the camcorder hears, one sample at a time, in pascals until its amplifier. The music leaves every loudspeaker in the ceiling at once and
+// arrives from each in its own time; the mall answers; and the microphone sits on a machine with motors, in a hand.
+
+const TAU: f64 = 6.283185307179586
+const C: f64 = 343.0
+const RING: u64 = 65536
+const KINDS: u64 = 7    // of sound: music, fountain, a failing tube, the air plant, your feet, other feet, something else
+const SLOTS: u64 = 25   // places it comes from
+const SPK: u64 = 16
+const ROOM: u64 = 8
+
+struct Slot { d: f64, d_to: f64, e: f64, e_to: f64, l: f64, l_to: f64, r: f64, r_to: f64, k: f64, k_to: f64, z: f64, kind: u64 }
+struct Note { hz: f64, ph: f64, a: f64, age: f64, kind: u64, long: f64 }
+struct Mode { hz: f64, ph: f64, a: f64, fall: f64 }
+pub struct Mic {
+    sr: f64, pub v: Vec<f64>, pub say: Vec<f64>, ring: Vec<f32>, at: u64, slots: Vec<Slot>, notes: Vec<Note>, clangs: Vec<Mode>, taps: Vec<Mode>, rng: u64, first: bool
+    room: Vec<f32>, tail: [f64; 8], sum: f64
+    beat: f64, wob: f64, hp: [f64; 8], lp: [f64; 12]
+    step: f64, step_a: f64, his: f64, his_a: f64, drip: f64, drip_hz: f64, hum: f64
+    ev: f64, ev_kind: u64, ev_next: f64, ev_at: [f64; 3], ev_n: f64, was_dark: f64
+    acc: Vec<f64>, acc_at: f64, drum: f64, zoom: f64, zm: f64
+    env: f64, gain: f64, out: Vec<f32>, wow: f64
+}
+pub fn open(sr: f64) -> Mic {
+    let s: Vec<Slot> = []
+    for i in 0..SLOTS { s.push(Slot { d: 100.0, d_to: 100.0, e: 100.0, e_to: 100.0, l: 0.0, l_to: 0.0, r: 0.0, r_to: 0.0, k: 0.3, k_to: 0.3, z: 0.0, kind: if i < SPK { 0u64 } else if i == 16 { 1u64 } else if i < 19 { 2u64 } else if i < 21 { 3u64 } else { i - 17 } }) }
+    let n: Vec<Note> = []
+    for _i in 0..24u64 { n.push(Note { hz: 0.0, ph: 0.0, a: 0.0, age: 0.0, kind: 0, long: 1.0 }) }
+    let c: Vec<Mode> = []
+    let t: Vec<Mode> = []
+    for _i in 0..6u64 { c.push(Mode { hz: 0.0, ph: 0.0, a: 0.0, fall: 1.0 }); t.push(Mode { hz: 0.0, ph: 0.0, a: 0.0, fall: 1.0 }) }
+    let z8: [f64; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    Mic {
+        sr: sr, v: cam.p.defaults(), say: Vec.filled<f64>(cam.world.SAY_LEN, 0.0), ring: Vec.filled<f32>(RING * KINDS, 0.0), at: 0, slots: s, notes: n, clangs: c, taps: t, rng: 88172645463325252, first: true
+        room: Vec.filled<f32>(ROOM * 8192, 0.0), tail: z8, sum: 0.0
+        beat: 0.0, wob: 0.0, hp: z8, lp: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        step: 0.0, step_a: 0.0, his: 0.0, his_a: 0.0, drip: 0.0, drip_hz: 900.0, hum: 0.0
+        ev: -1.0, ev_kind: 0, ev_next: 14.0, ev_at: [0.0, 1.0, 0.0], ev_n: 1.5, was_dark: 0.0
+        acc: Vec.filled<f64>(64, 0.0), acc_at: 0.0, drum: 0.0, zoom: 0.0, zm: 0.0
+        env: 0.01, gain: 1.0, out: Vec.filled<f32>(8192, 0.0), wow: 0.0
+    }
+}
+@overflow(wrap)
+fn rand(mut m: Mic) -> f64 {
+    let x: u64 = m.rng
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    m.rng = x
+    (x >> 12).to_f64() / 4503599627370496.0
+}
+fn noise(mut m: Mic) -> f64 { (rand(mut m) + rand(mut m) + rand(mut m) - 1.5) * 2.0 }
+fn wrap(x: f64) -> f64 { x - std.f64.floor(x) }
+fn db(x: f64) -> f64 { std.f64.pow(10.0, x / 20.0) }
+fn q(m: Mic, k: u64) -> f64 { m.v[k] }
+
+/// Where a sound stands from the microphone: how long it takes, straight and by way of the floor, and what each capsule makes of it.
+fn aim(mut m: Mic, i: u64, x: f64, y: f64, z: f64, n: f64, floor: f64) {
+    let s: [f64] = m.say.clone()
+    let dx: f64 = x - s[0]
+    let dy: f64 = y - s[1]
+    let dz: f64 = z - s[2]
+    let d: f64 = std.f64.sqrt(dx * dx + dy * dy + dz * dz)
+    let ey: f64 = 2.0 * floor - y - s[1]
+    let e: f64 = std.f64.sqrt(dx * dx + ey * ey + dz * dz)
+    let c: f64 = q(m, cam.p.MIC_CARD) * 0.005
+    let w: f64 = if q(m, cam.p.MIC_KIND) > 0.5 { q(m, cam.p.MIC_WIDTH) * 0.5 / 57.29578 } else { 0.0 }
+    let f: f64 = (dx * s[6] + dy * s[7] + dz * s[8]) / std.num.max(d, 0.05)
+    let r: f64 = (dx * s[3] + dy * s[4] + dz * s[5]) / std.num.max(d, 0.05)
+    // Air takes the treble with distance; what stands in the way takes more.
+    let g: f64 = std.f64.exp(-1.0 * n) / std.num.max(d, 0.4)
+    let hz: f64 = std.num.max(15000.0 / (1.0 + 5.0 * n) / (1.0 + d / 45.0), 180.0)
+    m.slots[i].d_to = std.num.min(d / C * m.sr, (RING - 8).to_f64())
+    m.slots[i].e_to = std.num.min(e / C * m.sr, (RING - 8).to_f64())
+    m.slots[i].l_to = g * (1.0 - c + c * (f * std.f64.cos(w) - r * std.f64.sin(w)))
+    m.slots[i].r_to = g * (1.0 - c + c * (f * std.f64.cos(w) + r * std.f64.sin(w)))
+    m.slots[i].k_to = 1.0 - std.f64.exp(-TAU * hz / m.sr)
+}
+/// What the picture's side says, once a field.
+pub fn tell(mut m: Mic, v: [f64], say: [f32]) {
+    for i in 0..cam.p.COUNT { m.v[i] = v[i] }
+    for i in 0..cam.world.SAY_LEN { m.say[i] = say[i].to_f64() }
+    let n: u64 = std.num.min(m.say[22].to_u64(), SPK)
+    let fl: f64 = m.say[17]
+    for i in 0..21u64 {
+        let o: u64 = 32 + i * 4
+        let a: [f64; 4] = [m.say[o], m.say[o + 1], m.say[o + 2], m.say[o + 3]]
+        if i < n || i >= SPK { aim(mut m, i, a[0], a[1], a[2], a[3], fl) }
+    }
+    let f: [f64; 7] = [m.say[16], m.say[17], m.say[18], m.say[24], m.say[25], m.say[26], m.say[116]]
+    aim(mut m, 21, f[0], f[1], f[2], 0.0, fl)
+    aim(mut m, 22, f[3], f[4] + 0.05, f[5], f[6], fl)
+    let e: [f64; 4] = [m.ev_at[0], m.ev_at[1], m.ev_at[2], m.ev_n]
+    aim(mut m, 23, e[0], e[1], e[2], e[3], fl)
+    if m.say[10] > 0.0 { m.step = 0.0; m.step_a = m.say[10] }
+    if m.say[27] > 0.0 { m.his = 0.0; m.his_a = m.say[27] }
+    if m.say[11] > 0.3 {
+        // The case rings where it is hit: plastic, short.
+        let hz: [f64; 6] = [210.0, 460.0, 830.0, 1420.0, 2350.0, 3900.0]
+        for i in 0..6u64 { let r: f64 = rand(mut m); m.taps[i] = Mode { hz: hz[i] * (0.94 + 0.12 * r), ph: 0.0, a: m.say[11] * 6.0 / (1.0 + i.to_f64() * 0.5), fall: 26.0 + i.to_f64() * 20.0 } }
+    }
+    for i in 0..64u64 { m.acc[i] = m.say[128 + i] }
+    m.acc_at = 0.0
+    if m.first { for i in 0..SLOTS { m.slots[i].d = m.slots[i].d_to; m.slots[i].e = m.slots[i].e_to; m.slots[i].k = m.slots[i].k_to }; m.first = false }
+    // The breaker drops, and somewhere a relay comes in again.
+    if m.say[23] != m.was_dark && q(m, cam.p.MALL_ODD) > 0.0 { m.was_dark = m.say[23]; begin(mut m, 1); m.ev_at = [m.say[0] + 4.0, 3.0, m.say[2] - 9.0]; m.ev_n = 0.6 }
+}
+fn begin(mut m: Mic, kind: u64) {
+    m.ev = 0.0
+    m.ev_kind = kind
+    let a: f64 = rand(mut m)
+    m.ev_at = [(rand(mut m) - 0.5) * 16.0, 1.0 + a * 1.5, if a > 0.5 { m.say[2] + 24.0 + 20.0 * rand(mut m) } else { m.say[2] - 24.0 - 20.0 * rand(mut m) }]
+    m.ev_n = 0.8 + rand(mut m)
+    if kind == 0 {
+        let hz: [f64; 6] = [187.0, 341.0, 522.0, 911.0, 1377.0, 2210.0]
+        let k: f64 = 0.7 + 0.6 * rand(mut m)
+        for i in 0..6u64 { m.clangs[i] = Mode { hz: hz[i] * k, ph: 0.0, a: 0.5 / (1.0 + i.to_f64() * 0.4), fall: 1.2 + i.to_f64() * 0.9 } }
+    }
+}
+
+// ---------- The music: sixteen slow bars, over and over, off a tired machine ----------
+fn note(mut m: Mic, midi: f64, a: f64, kind: u64, long: f64) {
+    let best: u64 = 0
+    let old: f64 = -1.0
+    for i in 0..m.notes.len() { let g: f64 = if m.notes[i].a == 0.0 { 1000.0 } else { m.notes[i].age / m.notes[i].long }; if g > old { old = g; best = i } }
+    m.notes[best] = Note { hz: 440.0 * std.f64.pow(2.0, (midi - 69.0) / 12.0), ph: 0.0, a: a, age: 0.0, kind: kind, long: long }
+}
+fn bar(mut m: Mic, eighth: u64) {
+    let roots: [f64; 16] = [39.0, 36.0, 41.0, 34.0, 43.0, 36.0, 41.0, 34.0, 44.0, 44.0, 43.0, 36.0, 41.0, 34.0, 39.0, 34.0]
+    let chords: [f64; 64] = [55.0, 58.0, 62.0, 67.0, 55.0, 58.0, 63.0, 62.0, 56.0, 60.0, 63.0, 67.0, 56.0, 60.0, 62.0, 67.0, 58.0, 62.0, 65.0, 53.0, 58.0, 61.0, 64.0, 55.0, 56.0, 60.0, 63.0, 67.0, 56.0, 60.0, 63.0, 65.0, 55.0, 60.0, 63.0, 67.0, 56.0, 59.0, 63.0, 65.0, 58.0, 62.0, 65.0, 53.0, 58.0, 63.0, 67.0, 55.0, 56.0, 60.0, 63.0, 68.0, 56.0, 62.0, 65.0, 68.0, 55.0, 58.0, 62.0, 65.0, 56.0, 60.0, 62.0, 65.0]
+    // Eight places a bar; 0 is a rest.
+    let tune: [f64; 128] = [
+        0.0, 0.0, 74.0, 0.0, 75.0, 0.0, 79.0, 0.0, 77.0, 0.0, 0.0, 75.0, 0.0, 0.0, 70.0, 0.0, 0.0, 0.0, 72.0, 0.0, 75.0, 0.0, 80.0, 0.0, 79.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 77.0, 0.0, 74.0, 0.0, 70.0, 0.0, 73.0, 0.0, 0.0, 76.0, 0.0, 0.0, 0.0, 0.0, 0.0, 75.0, 0.0, 72.0, 0.0, 68.0, 0.0, 67.0, 65.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 72.0, 0.0, 75.0, 0.0, 79.0, 80.0, 0.0, 0.0, 77.0, 0.0, 75.0, 0.0, 71.0, 0.0, 70.0, 0.0, 0.0, 0.0, 74.0, 0.0, 0.0, 0.0, 75.0, 0.0, 0.0, 70.0, 0.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 68.0, 0.0, 72.0, 0.0, 77.0, 0.0, 74.0, 0.0, 0.0, 0.0, 68.0, 0.0, 0.0, 0.0, 70.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let b: u64 = (eighth / 8) % 16
+    let e: u64 = eighth % 8
+    let again: u64 = (eighth / 128) % 2
+    if e == 0 { for k in 0..4u64 { note(mut m, chords[b * 4 + k], 0.085, 1, 4.6) } }
+    if e == 0 || e == 3 || e == 6 { for k in 0..4u64 { note(mut m, chords[b * 4 + k] + 12.0, (if e == 0 { 0.07 } else { 0.045 }) * (0.8 + 0.4 * rand(mut m)), 0, 2.2) } }
+    if e == 0 || e == 3 { note(mut m, roots[b], 0.32, 2, 1.7) }
+    if e == 4 || e == 7 { note(mut m, roots[b] + 7.0, 0.24, 2, 1.3) }
+    if e % 2 == 1 { note(mut m, 100.0, 0.035, 4, 0.3) }
+    let t: f64 = tune[b * 8 + e]
+    if t > 0.0 { note(mut m, t - (if again == 1 { 0.0 } else { 12.0 }) + 12.0 * (1 - again).to_f64(), 0.16, if again == 1 { 3u64 } else { 5u64 }, if again == 1 { 1.6 } else { 2.6 }) }
+}
+fn music(mut m: Mic, dt: f64) -> f64 {
+    let wow: f64 = 1.0 + 0.0022 * std.f64.sin(TAU * m.wob) + 0.0007 * std.f64.sin(TAU * m.wob * 7.3)
+    m.wob = wrap(m.wob / 10.0 + 0.055 * dt) * 10.0
+    let sp: f64 = q(m, cam.p.MALL_SPEED) * 0.01 * std.num.max(1.0 - m.say[20], 0.05) * wow
+    let was: f64 = std.f64.floor(m.beat)
+    m.beat += dt * sp * 84.0 / 60.0 * 2.0
+    if std.f64.floor(m.beat) > was || was == 0.0 && m.beat < 2.0 * dt * 3.0 { bar(mut m, std.f64.floor(m.beat).to_u64()) }
+    let s: f64 = 0.0
+    let n0: f64 = noise(mut m)
+    for i in 0..m.notes.len() {
+        if m.notes[i].a > 0.0 {
+            let n: Note = Note { hz: m.notes[i].hz, ph: m.notes[i].ph, a: m.notes[i].a, age: m.notes[i].age, kind: m.notes[i].kind, long: m.notes[i].long }
+            let p: f64 = n.ph * TAU
+            let a: f64 = n.age
+            let left: f64 = std.num.clamp((n.long - a) * 6.0, 0.0, 1.0)
+            let g: f64 = if n.kind == 0 { (std.f64.sin(p) + 0.35 * std.f64.sin(4.0 * p) * std.f64.exp(-a * 9.0)) * std.f64.exp(-a * 1.7) * (1.0 + 0.25 * std.f64.sin(TAU * 4.6 * a)) * std.num.min(a * 300.0, 1.0) }
+                else if n.kind == 1 { (std.f64.sin(p) + 0.5 * std.f64.sin(2.0 * p + 0.4) + 0.33 * std.f64.sin(3.0 * p) + 0.2 * std.f64.sin(4.0 * p + 1.0) + 0.12 * std.f64.sin(5.0 * p)) * std.num.min(a * 1.6, 1.0) * std.num.clamp((n.long - a) * 1.1, 0.0, 1.0) * 0.5 }
+                else if n.kind == 2 { (std.f64.sin(p) + 0.45 * std.f64.sin(2.0 * p) + 0.15 * std.f64.sin(3.0 * p)) * std.f64.exp(-a * 1.5) * std.num.min(a * 120.0, 1.0) }
+                else if n.kind == 3 { (std.f64.sin(p) + 0.18 * std.f64.sin(2.0 * p) + n0 * 0.05) * std.num.min(a * 14.0, 1.0) * (1.0 + 0.1 * std.f64.sin(TAU * 5.1 * a)) }
+                else if n.kind == 4 { n0 * std.f64.exp(-a * 18.0) }
+                else { (std.f64.sin(p) + 0.6 * std.f64.sin(3.0 * p) * std.f64.exp(-a * 6.0) + 0.25 * std.f64.sin(2.0 * p)) * std.f64.exp(-a * 1.3) * std.num.min(a * 200.0, 1.0) }
+            s += g * n.a * left
+            let vib: f64 = if n.kind == 1 || n.kind == 3 { 1.0 + 0.004 * std.f64.sin(TAU * 5.3 * a + i.to_f64()) } else { 1.0 }
+            m.notes[i].ph = wrap(n.ph + n.hz * sp * vib * dt)
+            m.notes[i].age = a + dt
+            if a > n.long { m.notes[i].a = 0.0 }
+        }
+    }
+    // Eight inches of paper behind a grille.
+    m.hp[0] += (s - m.hp[0]) * (1.0 - std.f64.exp(-TAU * 210.0 * dt))
+    let h: f64 = s - m.hp[0]
+    m.lp[0] += (h - m.lp[0]) * (1.0 - std.f64.exp(-TAU * 5200.0 * dt))
+    m.lp[1] += (m.lp[0] - m.lp[1]) * (1.0 - std.f64.exp(-TAU * 6500.0 * dt))
+    m.lp[1] * 0.085 * db(q(m, cam.p.MALL_MUSIC))
+}
+/// One footfall: the heel, then the sole.
+fn foot(mut m: Mic, t: f64, a: f64) -> f64 {
+    if t > 0.4 || a == 0.0 { return 0.0 }
+    let n: f64 = noise(mut m)
+    let s: f64 = 0.0
+    for k in 0..2u64 {
+        let u: f64 = t - k.to_f64() * 0.085
+        if u >= 0.0 { s += (std.f64.sin(TAU * 112.0 * u) * std.f64.exp(-u * 42.0) * 1.3 + std.f64.sin(TAU * 640.0 * u) * std.f64.exp(-u * 130.0) * 0.8 + n * std.f64.exp(-u * 210.0) * 0.9) * (if k == 0 { 1.0 } else { 0.45 }) }
+    }
+    s * a * 0.05
+}
+/// Something, somewhere else.
+fn other(mut m: Mic, dt: f64) -> f64 {
+    let odd: f64 = q(m, cam.p.MALL_ODD) * 0.01
+    if m.ev < 0.0 {
+        m.ev_next -= dt * (0.3 + 1.2 * odd)
+        if odd > 0.0 && m.ev_next < 0.0 { m.ev_next = 16.0 + 40.0 * rand(mut m); let k: u64 = (rand(mut m) * 5.99).to_u64(); begin(mut m, k) }
+        return 0.0
+    }
+    let t: f64 = m.ev
+    m.ev += dt
+    let s: f64 = 0.0
+    if m.ev_kind == 0 {
+        for i in 0..6u64 { m.clangs[i].ph = wrap(m.clangs[i].ph + m.clangs[i].hz * dt); s += m.clangs[i].a * std.f64.sin(TAU * m.clangs[i].ph); m.clangs[i].a *= 1.0 - m.clangs[i].fall * dt }
+        if t > 5.0 { m.ev = -1.0 }
+    } else if m.ev_kind == 1 {
+        s = (std.f64.sin(TAU * 58.0 * t) * std.f64.exp(-t * 9.0) * 1.6 + noise(mut m) * std.f64.exp(-t * 60.0)) * 0.9
+        if t > 1.2 { m.ev = -1.0 }
+    } else if m.ev_kind == 2 {
+        // A pay phone, and nobody to answer it.
+        let c: f64 = t % 6.0
+        if c < 2.0 { let k: f64 = wrap(t * 21.0) / 21.0; s = (std.f64.sin(TAU * 1130.0 * t) + 0.7 * std.f64.sin(TAU * 1790.0 * t) + 0.4 * std.f64.sin(TAU * 2910.0 * t)) * std.f64.exp(-k * 25.0) * 0.12 }
+        if t > 20.0 { m.ev = -1.0 }
+    } else if m.ev_kind == 3 {
+        // A shutter let down a little way, link by link.
+        let n: f64 = noise(mut m)
+        m.lp[2] += (n - m.lp[2]) * 0.24
+        let k: f64 = wrap(t * 23.0) / 23.0
+        s = (n - m.lp[2]) * std.f64.exp(-k * 90.0) * 0.4 * std.f64.sin(3.14159 * std.num.min(t / 2.4, 1.0))
+        if t > 2.4 { m.ev = -1.0 }
+    } else if m.ev_kind == 4 {
+        // The coin horse, a few bars, its motor low.
+        let ns: [f64; 12] = [67.0, 64.0, 64.0, 65.0, 62.0, 62.0, 60.0, 64.0, 67.0, 72.0, 71.0, 0.0]
+        let i: f64 = std.f64.floor(t / 0.46)
+        let u: f64 = t - i * 0.46
+        if i < 12.0 && ns[i.to_u64()] > 0.0 { let hz: f64 = 440.0 * std.f64.pow(2.0, (ns[i.to_u64()] + 6.6 - t * 0.35 - 57.0) / 12.0); s = (if wrap(hz * u) < 0.5 { 0.05 } else { -0.05 }) * std.f64.exp(-u * 4.0) }
+        if t > 6.0 { m.ev = -1.0 }
+    } else {
+        // Somebody humming along. Not quite with the music.
+        let ns: [f64; 5] = [50.0, 53.0, 51.0, 46.0, 46.0]
+        let i: u64 = std.num.min((t / 1.1).to_u64(), 4)
+        let hz: f64 = 440.0 * std.f64.pow(2.0, (ns[i] - 69.0) / 12.0) * (1.0 + 0.008 * std.f64.sin(TAU * 4.7 * t))
+        m.hum = wrap(m.hum + hz * dt)
+        let g: f64 = std.num.min(t * 2.0, 1.0) * std.num.clamp(5.5 - t, 0.0, 1.0) * (0.6 + 0.4 * std.f64.sin(3.14159 * wrap(t / 1.1)))
+        for k in 1..7u64 { let f: f64 = k.to_f64() * hz; s += std.f64.sin(TAU * m.hum * k.to_f64()) / k.to_f64() * (std.f64.exp(-(f - 270.0) * (f - 270.0) / 30000.0) + 0.12) }
+        s = (s + noise(mut m) * 0.02) * g * 0.07
+        if t > 5.5 { m.ev = -1.0 }
+    }
+    s * (0.25 + 0.75 * odd)
+}
+fn tap(r: [f32], k: u64, at: u64, d: f64) -> f64 {
+    let x: f64 = (at + RING).to_f64() - d
+    let i: f64 = std.f64.floor(x)
+    let u: f64 = x - i
+    let a: u64 = i.to_u64() % RING
+    r[k * RING + a].to_f64() * (1.0 - u) + r[k * RING + (a + 1) % RING].to_f64() * u
+}
+/// Fills `out` with stereo samples: what goes down the wire to the recorder.
+pub fn run(mut m: Mic, mut out: [f32]) {
+    let dt: f64 = 1.0 / m.sr
+    let lens: [u64; 8] = [2003, 2521, 3089, 3671, 4391, 5167, 5987, 7129]
+    let k48: f64 = std.num.min(m.sr / 48000.0, 1.14)
+    // Sabine: thirteen thousand cubic meters, eight thousand square meters of wall, floor and ceiling.
+    let soak: f64 = q(m, cam.p.MALL_SOAK) * 0.01
+    let rt: f64 = 0.161 * 13000.0 / (8000.0 * soak)
+    let back: [f64; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let kept: f64 = 0.0
+    for j in 0..ROOM { back[j] = std.f64.pow(10.0, -3.0 * lens[j].to_f64() * k48 * dt / rt); kept += back[j] * back[j] / 8.0 }
+    // The even sound that fills it is this strong against each source at a meter.
+    let fill: f64 = std.f64.sqrt(50.3 / (8000.0 * soak)) * std.f64.sqrt(1.0 - kept)
+    let hum: f64 = db(q(m, cam.p.MALL_HUM))
+    let water: f64 = db(q(m, cam.p.MALL_WATER))
+    let touch: f64 = q(m, cam.p.MIC_TOUCH)
+    let gust: f64 = q(m, cam.p.MIC_WIND) * m.say[9] * m.say[9] * 0.0022
+    let motor: f64 = q(m, cam.p.MIC_MOTOR) * m.say[15]
+    let own: f64 = 20e-6 * db(q(m, cam.p.MIC_SELF)) * 1.4
+    let cut: f64 = 1.0 - std.f64.exp(-TAU * q(m, cam.p.MIC_LOW) * dt)
+    let most: f64 = db(q(m, cam.p.MIC_MOST))
+    let rise: f64 = 1.0 - std.f64.exp(-dt / q(m, cam.p.MIC_BACK))
+    let fall: f64 = 1.0 - std.f64.exp(-dt / 0.004)
+    let glide: f64 = 1.0 - std.f64.exp(-dt / 0.03)
+    let spk: f64 = std.num.max(m.say[22], 1.0)
+    let speak: f64 = std.f64.sqrt(spk)
+    let mains: f64 = if q(m, cam.p.MALL_MAINS) > 0.5 { 100.0 } else { 120.0 }
+    for i in 0..out.len() / 2 {
+        m.at = (m.at + 1) % RING
+        let w: f64 = noise(mut m)
+        // ---------- What makes a sound ----------
+        let s: [f64; 7] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        s[0] = music(mut m, dt)
+        m.lp[3] += (w - m.lp[3]) * 0.22
+        m.lp[4] += (w - m.lp[4]) * 0.02
+        m.drip -= dt
+        if m.drip < -0.03 { m.drip = rand(mut m) * 0.04; m.drip_hz = 500.0 + 1500.0 * rand(mut m) }
+        let bub: f64 = if m.drip < 0.0 { std.f64.sin(TAU * m.drip_hz * (1.0 - m.drip * 9.0) * m.drip) * std.f64.exp(m.drip * 140.0) } else { 0.0 }
+        s[1] = ((m.lp[3] - m.lp[4]) * 0.022 + bub * 0.012) * water
+        m.hum = if m.ev >= 0.0 && m.ev_kind == 5 { m.hum } else { wrap(m.hum + mains * dt) }
+        let hz: f64 = wrap(m.at.to_f64() * dt * mains)
+        s[2] = ((if hz < 0.5 { 1.0 } else { -1.0 }) * 0.004 + (hz - 0.5) * 0.005 + w * 0.001) * hum * m.say[19]
+        m.lp[5] += (w - m.lp[5]) * 0.012
+        m.lp[6] += (m.lp[5] - m.lp[6]) * 0.02
+        s[3] = (m.lp[5] * 0.07 + m.lp[6] * 0.35 + std.f64.sin(TAU * wrap(hz * 0.5)) * 0.0012 + std.f64.sin(TAU * hz) * 0.002) * hum * (1.0 - 0.6 * m.say[23])
+        m.step += dt
+        m.his += dt
+        let a1: f64 = m.step
+        let a2: f64 = m.step_a
+        s[4] = foot(mut m, a1, a2)
+        let b1: f64 = m.his
+        let b2: f64 = m.his_a
+        s[5] = foot(mut m, b1, b2) * 1.3
+        s[6] = other(mut m, dt)
+        for k in 0..KINDS { m.ring[k * RING + m.at] = s[k].to_f32() }
+        // ---------- The air ----------
+        let l: f64 = 0.0
+        let r: f64 = 0.0
+        for j in 0..24u64 {
+            if j >= SPK || j.to_f64() < spk {
+                let d: f64 = m.slots[j].d + (m.slots[j].d_to - m.slots[j].d) * glide
+                let e: f64 = m.slots[j].e + (m.slots[j].e_to - m.slots[j].e) * glide
+                let gl: f64 = m.slots[j].l + (m.slots[j].l_to - m.slots[j].l) * glide
+                let gr: f64 = m.slots[j].r + (m.slots[j].r_to - m.slots[j].r) * glide
+                let k: f64 = m.slots[j].k + (m.slots[j].k_to - m.slots[j].k) * glide
+                let kd: u64 = m.slots[j].kind
+                let x: f64 = tap(m.ring, kd, m.at, d) + 0.6 * d / std.num.max(e, 1.0) * tap(m.ring, kd, m.at, e)
+                let z: f64 = m.slots[j].z + (x - m.slots[j].z) * k
+                m.slots[j].d = d; m.slots[j].e = e; m.slots[j].l = gl; m.slots[j].r = gr; m.slots[j].k = k; m.slots[j].z = z
+                l += z * gl
+                r += z * gr
+            }
+        }
+        let inn: f64 = s[0] * speak + s[1] + s[2] * 1.4 + s[3] * 1.4 + s[4] + s[5] + s[6]
+        let mean: f64 = 0.0
+        for j in 0..ROOM {
+            let n: u64 = (lens[j].to_f64() * k48).to_u64()
+            let x: f64 = m.room[j * 8192 + (m.at % n)].to_f64() * back[j]
+            m.tail[j] += (x - m.tail[j]) * 0.42
+            mean += m.tail[j]
+        }
+        for j in 0..ROOM { let n: u64 = (lens[j].to_f64() * k48).to_u64(); m.room[j * 8192 + (m.at % n)] = (m.tail[j] - mean * 0.25 + inn * 0.3536).to_f32() }
+        l += (m.tail[0] - m.tail[2] + m.tail[4] - m.tail[6] + (m.tail[1] - m.tail[3]) * 0.4) * fill
+        r += (m.tail[1] - m.tail[3] + m.tail[5] - m.tail[7] + (m.tail[0] - m.tail[2]) * 0.4) * fill
+        // ---------- The machine and the hand ----------
+        let ai: f64 = std.num.min(m.acc_at * 64.0 * 59.94, 63.0)
+        let q0: u64 = ai.to_u64()
+        let g: f64 = m.acc[q0] + (m.acc[std.num.min(q0 + 1, 63)] - m.acc[q0]) * (ai - q0.to_f64())
+        if ai >= 62.9 { g = 0.0 }
+        m.acc_at += dt
+        m.lp[7] += (g - m.lp[7]) * 0.09
+        m.lp[8] += (m.lp[7] - m.lp[8]) * 0.006
+        let b: f64 = ((m.lp[7] - m.lp[8]) * 0.05 + (w - m.lp[3]) * std.num.min(std.f64.abs(m.lp[7] - m.lp[8]), 6.0) * 0.012 + (w - m.lp[4]) * std.f64.sqrt(std.num.min(m.say[21], 60.0)) * 0.0012) * touch
+        for j in 0..6u64 { if m.taps[j].a > 1e-4 { m.taps[j].ph = wrap(m.taps[j].ph + m.taps[j].hz * dt); b += m.taps[j].a * std.f64.sin(TAU * m.taps[j].ph) * std.num.min(touch, 3.0); m.taps[j].a *= 1.0 - m.taps[j].fall * dt } }
+        m.drum = wrap(m.drum + q(m, cam.p.DRUM_RATE) * dt)
+        m.zm += (std.num.min(std.f64.abs(m.say[12]), 1.0) - m.zm) * 0.0006
+        m.zoom = wrap(m.zoom + (60.0 + 150.0 * m.zm) * dt)
+        b += motor * (std.f64.sin(TAU * m.drum * 4.0) * 0.0006 + std.f64.sin(TAU * m.drum * 12.0) * 0.0009 + std.f64.sin(TAU * m.drum * 36.0) * 0.0004 + (m.lp[3] - m.lp[4]) * 0.0008 + m.zm * ((m.zoom - 0.5) * 0.02 + std.f64.sin(TAU * m.zoom * 7.0) * 0.008) + m.say[13] * std.f64.sin(TAU * m.zoom * 16.0) * 0.0005)
+        m.lp[9] += (noise(mut m) - m.lp[9]) * 0.02
+        m.lp[10] += (noise(mut m) - m.lp[10]) * 0.02
+        l += b + m.lp[9] * gust + noise(mut m) * own
+        r += b * 0.93 + m.lp[10] * gust + noise(mut m) * own
+        if q(m, cam.p.MIC_KIND) < 0.5 { l = 0.5 * (l + r); r = l }
+        // ---------- The amplifier: too loud is too loud, whatever comes after ----------
+        l = 6.3 * std.f64.tanh(l / 6.3)
+        r = 6.3 * std.f64.tanh(r / 6.3)
+        m.hp[1] += (l - m.hp[1]) * cut
+        let l1: f64 = l - m.hp[1]
+        m.hp[2] += (l1 - m.hp[2]) * cut
+        m.hp[3] += (r - m.hp[3]) * cut
+        let r1: f64 = r - m.hp[3]
+        m.hp[4] += (r1 - m.hp[4]) * cut
+        let l2: f64 = (l1 - m.hp[2]) * 0.4
+        let r2: f64 = (r1 - m.hp[4]) * 0.4
+        let lev: f64 = std.num.max(std.f64.abs(l2), std.f64.abs(r2))
+        m.env += (lev - m.env) * (if lev > m.env { 0.01 } else { 0.0004 })
+        let want: f64 = if q(m, cam.p.MIC_ALC) > 0.5 { std.num.min(0.33 / std.num.max(m.env, 1e-6), most) } else { std.f64.sqrt(most) * 2.0 }
+        m.gain += (want - m.gain) * (if want < m.gain { fall } else { rise })
+        let on: f64 = m.say[15]
+        // Tape that is pulled unevenly plays back the other way round: the same as its sound coming early and late.
+        m.wow = std.num.clamp(m.wow + (m.say[14] * m.sr * dt * 48.0 - m.wow * 3.0 * dt), -900.0, 900.0)
+        let o: u64 = m.at % 4096
+        m.out[o * 2] = (std.num.clamp(l2 * m.gain, -1.1, 1.1) * on).to_f32()
+        m.out[o * 2 + 1] = (std.num.clamp(r2 * m.gain, -1.1, 1.1) * on).to_f32()
+        let y: f64 = (o + 4096).to_f64() - 1000.0 - m.wow
+        let yi: u64 = std.f64.floor(y).to_u64()
+        let u: f64 = y - yi.to_f64()
+        let p0: u64 = (yi % 4096) * 2
+        let p1: u64 = ((yi + 1) % 4096) * 2
+        out[i * 2] = (m.out[p0].to_f64() * (1.0 - u) + m.out[p1].to_f64() * u).to_f32()
+        out[i * 2 + 1] = (m.out[p0 + 1].to_f64() * (1.0 - u) + m.out[p1 + 1].to_f64() * u).to_f32()
+    }
+}
+/// For the page and the checks: the amplifier's gain in dB.
+pub fn level(m: Mic) -> f64 { 8.686 * std.f64.ln(std.num.max(m.gain, 1e-6)) }

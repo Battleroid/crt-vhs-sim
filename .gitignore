@@ -4,3 +4,4 @@ build/
 *.exe
 models/previews/
 docs/plans/
+web/fonts/

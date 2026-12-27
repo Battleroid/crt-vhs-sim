@@ -1,0 +1,6 @@
+// The microphone's thread: its own copy of the camcorder's Blood module, told once a field where it is and what happened.
+class Mic extends AudioWorkletProcessor {
+  constructor({ processorOptions: o }) { super(); const x = this.x = new WebAssembly.Instance(o.module, {}).exports; x.__wasm_call_ctors?.(); const al = (n) => x.blood_alloc(n, 16) >>> 0; this.np = o.np; this.v = al(o.np * 8); this.say = al(320 * 4); this.o = al(2048 * 8); this.h = x.cam_mic_open(sampleRate); this.port.onmessage = ({ data: d }) => { if (d === 'off') { this.on = false; return; } const m = x.memory.buffer; new Float64Array(m, this.v, this.np).set(d.v); new Float32Array(m, this.say, 320).set(d.say); x.cam_mic_tell(this.h, this.v, this.np, this.say, 320); this.on = true; this.idle = 0; }; }
+  process(_, [out]) { if (!this.on) return true; const n = out[0].length; /* with nothing heard for a while the picture has stopped, and so does time */ if ((this.idle += n) > sampleRate * .4) return true; this.x.cam_mic_run(this.h, this.o, n * 2); const o = new Float32Array(this.x.memory.buffer, this.o, n * 2); for (let k = 0; k < n; k++) { out[0][k] = o[2 * k]; out[1][k] = o[2 * k + 1]; } return true; }
+}
+registerProcessor('mic', Mic);

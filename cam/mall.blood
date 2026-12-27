@@ -1,0 +1,358 @@
+namespace cam.mall
+// The place: a shopping mall after closing, made of boxes and upright cylinders, and where its furniture, lights and loudspeakers are.
+// Meters, y up. The long hall runs along z, with a fountain court in the middle and a food court at the south end.
+
+// What a box is made of.
+pub const FLOOR: u64 = 0
+pub const CEILING: u64 = 1
+pub const WALL: u64 = 2
+pub const WOOD: u64 = 3
+pub const SHUTTER: u64 = 4
+pub const GLASS: u64 = 5
+pub const DARK: u64 = 6
+pub const PANEL: u64 = 7     // shines, by its light's group
+pub const SIGN: u64 = 8      // shines, with a name on it
+pub const BRASS: u64 = 9
+pub const CARPET: u64 = 10
+pub const BRICK: u64 = 11
+pub const WATER: u64 = 12
+pub const STRIPE: u64 = 13
+pub const PAPER: u64 = 14
+pub const SKY: u64 = 15
+pub const TREAD: u64 = 16
+pub const CONCRETE: u64 = 17
+pub const DOOR: u64 = 18
+pub const GOODS: u64 = 19
+pub const GHOST: u64 = 255   // only in the way
+// Which lights go together.
+pub const NORTH: u64 = 0
+pub const SOUTH: u64 = 1
+pub const COURT: u64 = 2
+pub const SHOPS: u64 = 3
+pub const FOOD: u64 = 4
+pub const BACK: u64 = 5
+pub const OUTSIDE: u64 = 6
+pub const BAD: u64 = 7
+pub const NONE: u64 = 15
+
+@derive(Copy)
+pub struct Box { pub x0: f64, pub y0: f64, pub z0: f64, pub x1: f64, pub y1: f64, pub z1: f64, pub mat: u64, pub group: u64, pub sign: u64, pub fine: u64, pub round: bool }
+@derive(Copy)
+pub struct Thing { pub kind: u64, pub x: f64, pub y: f64, pub z: f64, pub turn: f64 } // 0 bench, 1 palm, 2 bin, 3 table, 4 figure, 5 pay phone, 6 horse, 7 gum
+@derive(Copy)
+pub struct P3 { pub x: f64, pub y: f64, pub z: f64 }
+pub struct Mall { pub boxes: Vec<Box>, pub things: Vec<Thing>, pub speakers: Vec<P3>, pub rooms: Vec<Box> }
+
+fn b(mut m: Mall, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64, mat: u64, fine: u64) {
+    m.boxes.push(Box { x0: std.num.min(x0, x1), y0: y0, z0: std.num.min(z0, z1), x1: std.num.max(x0, x1), y1: y1, z1: std.num.max(z0, z1), mat: mat, group: NONE, sign: 0, fine: fine, round: false })
+}
+fn lit(mut m: Mall, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64, mat: u64, group: u64, sign: u64) {
+    m.boxes.push(Box { x0: std.num.min(x0, x1), y0: y0, z0: std.num.min(z0, z1), x1: std.num.max(x0, x1), y1: y1, z1: std.num.max(z0, z1), mat: mat, group: group, sign: sign, fine: 1, round: false })
+}
+fn drum(mut m: Mall, x: f64, z: f64, r: f64, y0: f64, y1: f64, mat: u64, fine: u64) {
+    m.boxes.push(Box { x0: x - r, y0: y0, z0: z - r, x1: x + r, y1: y1, z1: z + r, mat: mat, group: NONE, sign: 0, fine: fine, round: true })
+}
+fn room(mut m: Mall, x0: f64, z0: f64, x1: f64, z1: f64, h: f64) {
+    m.rooms.push(Box { x0: std.num.min(x0, x1), y0: 0.0, z0: std.num.min(z0, z1), x1: std.num.max(x0, x1), y1: h, z1: std.num.max(z0, z1), mat: 0, group: 0, sign: 0, fine: 0, round: false })
+}
+/// Something from the model shop, with a plain box around what of it is in the way.
+fn put(mut m: Mall, kind: u64, x: f64, y: f64, z: f64, turn: f64) {
+    m.things.push(Thing { kind: kind, x: x, y: y, z: z, turn: turn })
+    let w: [f64; 8] = [0.85, 0.36, 0.25, 0.42, 0.2, 0.3, 0.32, 0.17]
+    let d: [f64; 8] = [0.27, 0.36, 0.25, 0.42, 0.2, 0.25, 0.62, 0.17]
+    let h: [f64; 8] = [0.82, 0.46, 0.84, 0.75, 1.75, 1.7, 1.2, 1.25]
+    let side: bool = std.f64.abs(std.f64.sin(turn * 0.0174533)) > 0.7
+    let a: f64 = if side { d[kind] } else { w[kind] }
+    let c: f64 = if side { w[kind] } else { d[kind] }
+    b(mut m, x - a, y, z - c, x + a, y + h[kind], z + c, GHOST, 1)
+}
+
+/// A shop on one side of a hall. `s`: 1 or -1, the side. `kind`: 0 shuttered, 1 lit, 2 dark, 3 papered over, 4 its shutter half up.
+fn shop(mut m: Mall, s: f64, z0: f64, z1: f64, kind: u64, sign: u64) {
+    let mid: f64 = (z0 + z1) * 0.5
+    room(mut m, s * 6.0, z0 + 0.2, s * 14.0, z1 - 0.2, 3.5)
+    b(mut m, s * 5.92, 0.0, z0 - 0.25, s * 6.3, 4.2, z0 + 0.25, STRIPE, 4)
+    b(mut m, s * 6.3, 0.0, z0 - 0.2, s * 14.0, 3.6, z0 + 0.2, WALL, 2)
+    b(mut m, s * 6.0, 2.95, z0 + 0.25, s * 6.3, 4.2, z1 - 0.25, WALL, 4)
+    b(mut m, s * 6.3, 3.4, z0 + 0.2, s * 14.0, 3.6, z1 - 0.2, CEILING, 2)
+    b(mut m, s * 5.98, 0.0, z0 + 0.25, s * 6.2, 0.12, z1 - 0.25, DARK, 4)
+    lit(mut m, s * 5.88, 3.2, mid - 2.3, s * 6.0, 3.8, mid + 2.3, SIGN, if kind == 1 { SHOPS } else { NONE }, sign)
+    if kind == 0 { b(mut m, s * 6.08, 0.12, z0 + 0.25, s * 6.16, 2.95, z1 - 0.25, SHUTTER, 4); return }
+    if kind == 4 {
+        b(mut m, s * 6.08, 1.15, z0 + 0.25, s * 6.16, 2.95, z1 - 0.25, SHUTTER, 4)
+    } else {
+        // Two panes, a frame, and a door left shut.
+        b(mut m, s * 6.10, 0.12, z0 + 0.25, s * 6.12, 2.95, mid - 0.95, GLASS, 1)
+        b(mut m, s * 6.10, 0.12, mid + 0.95, s * 6.12, 2.95, z1 - 0.25, GLASS, 1)
+        b(mut m, s * 6.10, 0.12, mid - 0.88, s * 6.12, 2.95, mid + 0.88, GLASS, 1)
+        for q in [mid - 0.95, mid + 0.88] { b(mut m, s * 6.06, 0.12, q, s * 6.17, 2.95, q + 0.07, BRASS, 3) }
+        b(mut m, s * 6.03, 1.0, mid + 0.55, s * 6.07, 1.35, mid + 0.6, BRASS, 3)
+    }
+    if kind == 3 { b(mut m, s * 6.2, 0.12, z0 + 0.25, s * 6.22, 2.95, z1 - 0.25, PAPER, 3); return }
+    // Inside: a counter, shelves along the walls, racks.
+    b(mut m, s * 12.2, 0.0, mid - 1.4, s * 12.9, 1.05, mid + 1.4, WOOD, 3)
+    for k in 0..3u64 {
+        let y: f64 = 0.55 + k.to_f64() * 0.7
+        b(mut m, s * 7.4, y, z0 + 0.2, s * 13.0, y + 0.04, z0 + 0.6, WOOD, 2)
+        b(mut m, s * 7.4, y, z1 - 0.6, s * 13.0, y + 0.04, z1 - 0.2, WOOD, 2)
+        for j in 0..7u64 {
+            let x: f64 = 7.6 + j.to_f64() * 0.76
+            let h: f64 = 0.2 + 0.08 * ((j * 7 + k * 5 + sign * 3) % 5).to_f64()
+            if (j * 5 + k * 3 + sign) % 6 != 0 { b(mut m, s * x, y + 0.04, z0 + 0.24, s * (x + 0.52), y + 0.04 + h, z0 + 0.52, GOODS, 2) }
+            if (j * 3 + k * 7 + sign) % 5 != 0 { b(mut m, s * x, y + 0.04, z1 - 0.52, s * (x + 0.5), y + 0.04 + h, z1 - 0.24, GOODS, 2) }
+        }
+    }
+    b(mut m, s * 8.8, 0.0, mid - 0.5, s * 10.6, 0.9, mid + 0.5, GOODS, 3)
+    if kind != 4 { put(mut m, 4, s * 7.0, 0.0, mid - 1.9, if s > 0.0 { -80.0 } else { 80.0 }) }
+    if kind == 1 { put(mut m, 4, s * 7.2, 0.0, mid + 2.0, if s > 0.0 { -110.0 } else { 100.0 }) }
+    for k in 0..2u64 { lit(mut m, s * (8.0 + k.to_f64() * 3.0), 3.37, mid - 1.6, s * (8.3 + k.to_f64() * 3.0), 3.41, mid + 1.6, PANEL, if kind == 1 { SHOPS } else { NONE }, 0) }
+}
+fn escalator(mut m: Mall, s: f64) {
+    // Not running, so it is stairs. s = 1 goes up toward +z on the +x side; s = -1 is its half turn.
+    let n: u64 = 22
+    for i in 0..n {
+        let y: f64 = (i + 1).to_f64() * 4.5 / (n + 1).to_f64()
+        let z: f64 = -6.0 + i.to_f64() * 0.36
+        b(mut m, s * 7.1, std.num.max(y - 0.5, 0.0), s * z, s * 8.3, y, s * (z + 0.36), TREAD, 4)
+        for x in [6.95f64, 8.3] { b(mut m, s * x, std.num.max(y - 0.6, 0.0), s * z, s * (x + 0.15), y + 0.85, s * (z + 0.36), DARK, 3) }
+    }
+    b(mut m, s * 6.95, 4.25, s * 1.92, s * 9.0, 4.5, s * 4.2, TREAD, 3)
+    b(mut m, s * 6.95, 4.5, s * 1.92, s * 7.0, 5.45, s * 4.2, GLASS, 1)
+    b(mut m, s * 6.95, 4.5, s * 4.15, s * 9.0, 5.45, s * 4.2, GLASS, 1)
+    // The chain across the bottom does not stop anybody.
+    b(mut m, s * 7.1, 0.0, s * -6.7, s * 7.14, 0.95, s * -6.66, BRASS, 3)
+}
+
+pub fn open() -> Mall {
+    let m: Mall = Mall { boxes: [], things: [], speakers: [], rooms: [] }
+    // Floors and the outer walls.
+    b(mut m, -14.0, -0.3, -67.0, 14.0, 0.0, 47.0, FLOOR, 4)
+    b(mut m, -14.4, 0.0, -67.4, -14.0, 9.4, 47.4, WALL, 3)
+    b(mut m, 14.0, 0.0, -67.4, 14.4, 9.4, 28.0, WALL, 3)
+    b(mut m, 14.0, 0.0, 30.0, 14.4, 9.4, 47.4, WALL, 3)
+    b(mut m, 14.0, 2.6, 28.0, 14.4, 9.4, 30.0, WALL, 3)
+    b(mut m, -14.0, 0.0, 47.0, 14.0, 5.0, 47.4, WALL, 3)
+    b(mut m, -14.0, 0.0, -67.4, 14.0, 5.4, -67.0, WALL, 3)
+    // The halls.
+    let kinds: [u64; 20] = [2, 0, 1, 0, 3, 0, 4, 9, 2, 0, 0, 3, 0, 1, 2, 2, 0, 0, 4, 0]
+    for h in 0..2u64 {
+        let f: f64 = if h == 0 { 1.0 } else { -1.0 }
+        room(mut m, -6.0, f * 11.0, 6.0, f * 47.0, 4.2)
+        b(mut m, -6.3, 4.2, f * 11.0, 6.3, 4.6, f * 47.0, CEILING, 4)
+        for i in 0..5u64 {
+            for q in 0..2u64 {
+                let s: f64 = if q == 0 { -1.0 } else { 1.0 }
+                let za: f64 = 11.2 + i.to_f64() * 7.16
+                let zb: f64 = za + 7.16
+                let k: u64 = h * 10 + q * 5 + i
+                let kind: u64 = kinds[k]
+                if kind != 9 { shop(mut m, s, if h == 0 { za } else { -zb }, if h == 0 { zb } else { -za }, kind, k) }
+            }
+        }
+        for i in 0..15u64 {
+            let z: f64 = f * (12.6 + i.to_f64() * 2.36)
+            for q in 0..2u64 {
+                let x: f64 = if q == 0 { -2.4 } else { 2.4 }
+                // At night two in three are off, and a few cannot make up their minds.
+                let on: u64 = if (i * 2 + q + h) % 11 == 5 { BAD } else if (i + q * 2) % 3 == 0 { h } else { NONE }
+                lit(mut m, x - 0.3, 4.165, z - 0.6, x + 0.3, 4.205, z + 0.6, PANEL, on, 0)
+            }
+        }
+        for i in 0..4u64 {
+            let z: f64 = f * (15.5 + i.to_f64() * 8.6)
+            m.speakers.push(P3 { x: 0.0, y: 4.1, z: z })
+            drum(mut m, 0.0, z, 0.14, 4.17, 4.21, DARK, 3)
+            put(mut m, 0, if i % 2 == 0 { -1.2 } else { 1.2 }, 0.0, z + 2.0, if i % 2 == 0 { 90.0 } else { -90.0 })
+            put(mut m, 1, 0.0, 0.0, z + 3.6, (i * 77 + h * 40).to_f64())
+            if i % 2 == h { put(mut m, 2, 0.0, 0.0, z + 0.5, 0.0) }
+        }
+    }
+    // The way behind the shops: a passage that ends at a door.
+    room(mut m, 6.0, 28.0, 26.0, 30.0, 2.6)
+    b(mut m, 6.0, 0.0, 25.5, 6.3, 4.2, 28.0, WALL, 4)
+    b(mut m, 6.0, 0.0, 30.0, 6.3, 4.2, 32.7, WALL, 4)
+    b(mut m, 6.0, 2.6, 28.0, 6.3, 4.2, 30.0, WALL, 4)
+    b(mut m, 6.3, 0.0, 27.7, 26.3, 2.6, 28.0, CONCRETE, 4)
+    b(mut m, 6.3, 0.0, 30.0, 26.3, 2.6, 30.3, CONCRETE, 4)
+    b(mut m, 14.0, -0.3, 27.7, 26.3, 0.0, 30.3, CONCRETE, 4)
+    b(mut m, 6.3, 2.6, 27.7, 26.3, 2.9, 30.3, CONCRETE, 3)
+    b(mut m, 26.0, 0.0, 28.0, 26.3, 2.6, 30.0, CONCRETE, 4)
+    b(mut m, 25.92, 0.0, 28.5, 26.0, 2.1, 29.5, DOOR, 5)
+    b(mut m, 25.84, 0.95, 28.6, 25.92, 1.02, 29.4, BRASS, 4)
+    lit(mut m, 25.9, 2.2, 28.7, 25.99, 2.42, 29.3, SIGN, BACK, 30)
+    for i in 0..3u64 { lit(mut m, 9.0 + i.to_f64() * 6.5, 2.56, 28.9, 10.2 + i.to_f64() * 6.5, 2.605, 29.1, PANEL, if i == 1 { BAD } else { BACK }, 0) }
+    b(mut m, 6.3, 2.2, 28.08, 25.9, 2.3, 28.2, BRASS, 2)
+    // North end: the big store, shut for good.
+    b(mut m, -4.5, 0.0, 46.85, 4.5, 3.3, 46.95, SHUTTER, 4)
+    lit(mut m, -3.4, 3.45, 46.88, 3.4, 4.1, 47.0, SIGN, NONE, 20)
+    put(mut m, 6, 4.7, 0.0, 45.6, 200.0)
+    put(mut m, 7, -4.9, 0.0, 45.9, 0.0)
+    put(mut m, 7, -5.3, 0.0, 45.9, 0.0)
+    // The fountain court.
+    room(mut m, -14.0, -11.0, 14.0, 11.0, 9.6)
+    for f in [1.0f64, -1.0] {
+        b(mut m, -14.0, 4.2, f * 11.0, 14.0, 9.4, f * 11.4, WALL, 3)
+        b(mut m, -14.0, 0.0, f * 11.0, -6.3, 4.2, f * 11.4, WALL, 3)
+        b(mut m, 6.3, 0.0, f * 11.0, 14.0, 4.2, f * 11.4, WALL, 3)
+        b(mut m, -14.0, 9.0, f * 7.0, 14.0, 9.6, f * 11.0, CEILING, 2)
+        b(mut m, f * 6.0, 9.0, -7.0, f * 14.0, 9.6, 7.0, CEILING, 2)
+        // The gallery: a floor, its rail, and shuttered shops above and below.
+        b(mut m, f * 9.0, 4.25, -11.0, f * 14.0, 4.5, 11.0, CARPET, 3)
+        if f > 0.0 {
+            b(mut m, 8.98, 4.5, -11.0, 9.02, 5.4, 1.9, GLASS, 1)
+            b(mut m, 8.98, 4.5, 4.2, 9.02, 5.4, 11.0, GLASS, 1)
+            b(mut m, 8.95, 5.4, -11.0, 9.05, 5.48, 1.9, BRASS, 3)
+            b(mut m, 8.95, 5.4, 4.2, 9.05, 5.48, 11.0, BRASS, 3)
+        } else {
+            b(mut m, -9.02, 4.5, -1.9, -8.98, 5.4, 11.0, GLASS, 1)
+            b(mut m, -9.02, 4.5, -11.0, -8.98, 5.4, -4.2, GLASS, 1)
+            b(mut m, -9.05, 5.4, -1.9, -8.95, 5.48, 11.0, BRASS, 3)
+            b(mut m, -9.05, 5.4, -11.0, -8.95, 5.48, -4.2, BRASS, 3)
+        }
+        for y in [0.0f64, 4.5] {
+            for i in 0..3u64 {
+                let z: f64 = -7.0 + i.to_f64() * 7.0
+                b(mut m, f * 13.85, y, z - 2.8, f * 13.95, y + 2.9, z + 2.8, SHUTTER, 3)
+                lit(mut m, f * 13.86, y + 3.05, z - 2.0, f * 14.0, y + 3.55, z + 2.0, SIGN, if i == 1 && y > 1.0 { SHOPS } else { NONE }, 21 + i + (if f > 0.0 { 3u64 } else { 0u64 }))
+            }
+        }
+        for z in [-9.6f64, -3.2, 3.2, 9.6] { drum(mut m, f * 9.4, z, 0.28, 0.0, 4.25, STRIPE, 4); if std.f64.abs(z) > 5.0 { drum(mut m, f * 9.4, z, 0.2, 4.5, 9.0, STRIPE, 2) } }
+        for z in [-6.4f64, 0.0, 6.4] { lit(mut m, f * 11.2, 4.2, z - 0.6, f * 11.8, 4.255, z + 0.6, PANEL, COURT, 0) }
+        escalator(mut m, f)
+        for z in [-5.2f64, 5.2] { put(mut m, 1, f * 4.6, 0.0, z, z * 31.0 + f * 50.0); m.speakers.push(P3 { x: f * 8.8, y: 4.1, z: z * 1.6 }) }
+        put(mut m, 0, 0.0, 0.0, f * 4.4, if f > 0.0 { 0.0 } else { 180.0 })
+        put(mut m, 2, f * 5.6, 0.0, f * 9.8, 0.0)
+        put(mut m, 5, f * 6.9, 0.0, f * -10.7, if f > 0.0 { 0.0 } else { 180.0 })
+    }
+    // The skylight, and what holds it.
+    lit(mut m, -6.0, 9.9, -7.0, 6.0, 10.0, 7.0, SKY, OUTSIDE, 0)
+    for i in 0..5u64 { let x: f64 = -6.0 + i.to_f64() * 3.0; b(mut m, x - 0.06, 9.3, -7.0, x + 0.06, 9.6, 7.0, DARK, 2) }
+    for i in 0..5u64 { let z: f64 = -7.0 + i.to_f64() * 3.5; b(mut m, -6.0, 9.35, z - 0.05, 6.0, 9.55, z + 0.05, DARK, 2) }
+    drum(mut m, 0.0, 0.0, 2.6, 0.0, 0.46, BRICK, 5)
+    drum(mut m, 0.0, 0.0, 2.38, 0.3, 0.47, WATER, 3)
+    drum(mut m, 0.0, 0.0, 0.75, 0.3, 1.0, BRICK, 5)
+    drum(mut m, 0.0, 0.0, 0.28, 1.0, 1.55, BRICK, 5)
+    // The food court.
+    room(mut m, -14.0, -67.0, 14.0, -47.0, 5.0)
+    b(mut m, -14.0, 5.0, -67.0, 14.0, 5.4, -46.8, CEILING, 3)
+    b(mut m, -14.0, 0.0, -47.2, -6.3, 5.0, -46.8, WALL, 3)
+    b(mut m, 6.3, 0.0, -47.2, 14.0, 5.0, -46.8, WALL, 3)
+    b(mut m, -6.3, 4.2, -47.2, 6.3, 5.0, -46.8, WALL, 3)
+    for i in 0..4u64 {
+        let x: f64 = -13.5 + i.to_f64() * 6.75
+        b(mut m, x + 0.2, 0.0, -65.0, x + 6.35, 1.1, -64.3, STRIPE, 4)
+        b(mut m, x + 0.2, 2.7, -65.0, x + 6.35, 3.9, -64.5, WALL, 3)
+        b(mut m, x - 0.1, 0.0, -67.0, x + 0.2, 3.9, -64.3, WALL, 3)
+        lit(mut m, x + 1.0, 3.0, -64.5, x + 5.5, 3.6, -64.38, SIGN, if i % 2 == 1 { FOOD } else { NONE }, 27 + (if i == 3 { 4u64 } else { i }))
+        if i == 2 { b(mut m, x + 0.2, 1.1, -64.8, x + 6.35, 2.7, -64.72, SHUTTER, 3) }
+        for j in 0..3u64 { lit(mut m, x + 0.6 + j.to_f64() * 2.0, 2.0, -66.98, x + 2.2 + j.to_f64() * 2.0, 2.6, -66.9, PANEL, if i == 1 { FOOD } else { NONE }, 0) }
+    }
+    for i in 0..5u64 { for j in 0..3u64 {
+        let x: f64 = -10.4 + i.to_f64() * 5.2
+        let z: f64 = -61.0 + j.to_f64() * 4.6
+        if (i * 3 + j * 5) % 7 != 3 { put(mut m, 3, x, 0.0, z, (i * 61 + j * 97).to_f64()) }
+        lit(mut m, x - 0.6, 4.96, z - 0.3, x + 0.6, 5.005, z + 0.3, PANEL, if (i + j) % 4 == 0 { FOOD } else { NONE }, 0)
+    } }
+    m.speakers.push(P3 { x: -7.0, y: 4.9, z: -57.0 })
+    m.speakers.push(P3 { x: 7.0, y: 4.9, z: -57.0 })
+    m
+}
+
+/// Whether anything solid is there. Glass counts only when asked.
+pub fn solid(m: Mall, x: f64, y: f64, z: f64, glass: bool) -> bool {
+    for i in 0..m.boxes.len() {
+        let q: Box = m.boxes[i]
+        if q.mat != GHOST && (glass || q.mat != GLASS) && x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1 && z > q.z0 && z < q.z1 {
+            if !q.round { return true }
+            let r: f64 = (q.x1 - q.x0) * 0.5
+            let dx: f64 = x - (q.x0 + q.x1) * 0.5
+            let dz: f64 = z - (q.z0 + q.z1) * 0.5
+            if dx * dx + dz * dz < r * r { return true }
+        }
+    }
+    false
+}
+fn inside(m: Mall, x: f64, y: f64, z: f64) -> bool {
+    for i in 0..m.rooms.len() { let q: Box = m.rooms[i]; if x > q.x0 - 0.5 && x < q.x1 + 0.5 && y > -0.1 && y < q.y1 + 0.5 && z > q.z0 - 0.5 && z < q.z1 + 0.5 { return true } }
+    false
+}
+/// How many boxes a straight line runs through: 0 is a clear way.
+pub fn between(m: Mall, a: P3, c: P3) -> f64 {
+    let n: f64 = 0.0
+    let dx: f64 = c.x - a.x
+    let dy: f64 = c.y - a.y
+    let dz: f64 = c.z - a.z
+    for i in 0..m.boxes.len() {
+        let q: Box = m.boxes[i]
+        if q.mat != GHOST {
+            let t0: f64 = 0.001
+            let t1: f64 = 0.97
+            for k in 0..3u64 {
+                let o: f64 = if k == 0 { a.x } else if k == 1 { a.y } else { a.z }
+                let d: f64 = if k == 0 { dx } else if k == 1 { dy } else { dz }
+                let lo: f64 = if k == 0 { q.x0 } else if k == 1 { q.y0 } else { q.z0 }
+                let hi: f64 = if k == 0 { q.x1 } else if k == 1 { q.y1 } else { q.z1 }
+                let e: f64 = if std.f64.abs(d) < 1e-9 { 1e-9 } else { d }
+                let u: f64 = (lo - o) / e
+                let v: f64 = (hi - o) / e
+                t0 = std.num.max(t0, std.num.min(u, v))
+                t1 = std.num.min(t1, std.num.max(u, v))
+            }
+            if t1 > t0 { n += if q.mat == GLASS { 0.4 } else { std.num.min((t1 - t0) * std.f64.sqrt(dx * dx + dy * dy + dz * dz) * 6.0, 1.0) } }
+        }
+    }
+    n
+}
+
+pub fn len(q: Box, k: u64) -> f64 { if k == 0 { q.x1 - q.x0 } else if k == 1 { q.y1 - q.y0 } else { q.z1 - q.z0 } }
+pub fn across(l: f64, fine: u64) -> u64 { std.num.max(std.f64.ceil(l * fine.to_f64()).to_u64() + 1, 2) }
+/// The boxes as the shaders read them, 16 numbers each: low corner, material (and 256 when round), high corner, light and name and fineness,
+/// where each of the six faces keeps its light, how many there are of those in all. A face that nobody can see keeps none (-1).
+pub fn pack(m: Mall, mut o: [f32], mut faces: [f32]) -> u64 {
+    let at: u64 = 0
+    let n: u64 = 0
+    let nf: u64 = 0
+    for i in 0..m.boxes.len() {
+        let q: Box = m.boxes[i]
+        if q.mat != GHOST {
+            let w: u64 = n * 16
+            o[w] = q.x0.to_f32(); o[w + 1] = q.y0.to_f32(); o[w + 2] = q.z0.to_f32(); o[w + 3] = (q.mat + (if q.round { 256u64 } else { 0u64 })).to_f32()
+            o[w + 4] = q.x1.to_f32(); o[w + 5] = q.y1.to_f32(); o[w + 6] = q.z1.to_f32(); o[w + 7] = (q.group + q.sign * 16 + q.fine * 1024).to_f32()
+            for f in 0..6u64 {
+                let a: u64 = f / 2
+                let u: u64 = (a + 1) % 3
+                let v: u64 = (a + 2) % 3
+                let seen: bool = false
+                for s in 0..25u64 {
+                    if !seen {
+                        let e: f64 = if f % 2 == 1 { 1.0 } else { 0.0 }
+                        let g: [f64; 3] = [0.0, 0.0, 0.0]
+                        g[a] = e
+                        g[u] = 0.02 + 0.24 * (s % 5).to_f64()
+                        g[v] = 0.02 + 0.24 * (s / 5).to_f64()
+                        let c: [f64; 3] = [0.0, 0.0, 0.0]
+                        c[a] = if e > 0.5 { 0.01 } else { -0.01 }
+                        let x: f64 = q.x0 + g[0] * len(q, 0) + c[0]
+                        let y: f64 = q.y0 + g[1] * len(q, 1) + c[1]
+                        let z: f64 = q.z0 + g[2] * len(q, 2) + c[2]
+                        if inside(m, x, y, z) && !solid(m, x, y, z, true) { seen = true }
+                    }
+                }
+                if q.round && f != 3 { seen = f == 0 }
+                if seen {
+                    let nu: u64 = if q.round && f == 0 { across(len(q, 0) * 3.14159, q.fine) } else { across(len(q, u), q.fine) }
+                    let nv: u64 = if q.round && f == 0 { across(len(q, 1), q.fine) } else { across(len(q, v), q.fine) }
+                    o[w + 8 + f] = at.to_f32()
+                    faces[nf * 4] = n.to_f32(); faces[nf * 4 + 1] = f.to_f32(); faces[nf * 4 + 2] = at.to_f32(); faces[nf * 4 + 3] = nu.to_f32()
+                    nf += 1
+                    at += nu * nv
+                } else { o[w + 8 + f] = -1.0 }
+            }
+            o[w + 14] = 0.0
+            o[w + 15] = 0.0
+            n += 1
+        }
+    }
+    o[14] = nf.to_f32()
+    at
+}

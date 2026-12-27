@@ -1,0 +1,101 @@
+namespace cam.bvh
+// A tree of boxes around things, so that a ray finds what it hits without asking all of them. Split where the surface is least.
+struct Bin { n: u64, b: [f64; 6] }
+const EMPTY: f64 = 1e30
+fn none() -> [f64; 6] { [EMPTY, EMPTY, EMPTY, -EMPTY, -EMPTY, -EMPTY] }
+fn grow(mut a: [f64], c: [f64]) { for k in 0..3u64 { if c[k] < a[k] { a[k] = c[k] }; if c[k + 3] > a[k + 3] { a[k + 3] = c[k + 3] } } }
+fn area(a: [f64]) -> f64 {
+    let x: f64 = std.num.max(a[3] - a[0], 0.0)
+    let y: f64 = std.num.max(a[4] - a[1], 0.0)
+    let z: f64 = std.num.max(a[5] - a[2], 0.0)
+    x * y + y * z + z * x
+}
+/// `b`: six numbers a thing, low corner and high. Fills `nodes`, eight numbers each: low corner, first child or first thing; high corner,
+/// how many things (0: it has two children, one after the other). `order`: the things as the leaves have them. Gives how many nodes.
+pub fn build(b: [f32], n: u64, mut nodes: [f32], mut order: [u32]) -> u64 {
+    for i in 0..n { order[i] = i.to_u32() }
+    let used: u64 = 1
+    let todo: Vec<u64> = []
+    todo.push(0)
+    todo.push(0)
+    todo.push(n)
+    while todo.len() > 0 {
+        let hi: u64 = todo.pop() ?? 0
+        let lo: u64 = todo.pop() ?? 0
+        let at: u64 = todo.pop() ?? 0
+        let all: [f64; 6] = none()
+        let mid: [f64; 6] = none()
+        for i in lo..hi {
+            let q: u64 = order[i].to_u64() * 6
+            for k in 0..3u64 {
+                let l: f64 = b[q + k].to_f64()
+                let h: f64 = b[q + k + 3].to_f64()
+                all[k] = std.num.min(all[k], l)
+                all[k + 3] = std.num.max(all[k + 3], h)
+                mid[k] = std.num.min(mid[k], l + h)
+                mid[k + 3] = std.num.max(mid[k + 3], l + h)
+            }
+        }
+        for k in 0..3u64 { nodes[at * 8 + k] = all[k].to_f32(); nodes[at * 8 + 4 + k] = all[k + 3].to_f32() }
+        let best: f64 = area(all) * (hi - lo).to_f64()
+        let ax: u64 = 3
+        let cut: u64 = 0
+        if hi - lo > 2 {
+            for k in 0..3u64 {
+                let w: f64 = mid[k + 3] - mid[k]
+                if w > 1e-6 {
+                    let cnt: [u64; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                    let bb: [f64; 72] = [0.0; 72]
+                    for j in 0..12u64 { for c in 0..3u64 { bb[j * 6 + c] = EMPTY; bb[j * 6 + c + 3] = -EMPTY } }
+                    for i in lo..hi {
+                        let q: u64 = order[i].to_u64() * 6
+                        let j: u64 = std.num.min(((b[q + k].to_f64() + b[q + k + 3].to_f64() - mid[k]) / w * 12.0).to_u64(), 11)
+                        cnt[j] += 1
+                        for c in 0..3u64 { bb[j * 6 + c] = std.num.min(bb[j * 6 + c], b[q + c].to_f64()); bb[j * 6 + c + 3] = std.num.max(bb[j * 6 + c + 3], b[q + c + 3].to_f64()) }
+                    }
+                    let right: [f64; 12] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+                    let r: [f64; 6] = none()
+                    let nr: u64 = 0
+                    for jj in 0..11u64 {
+                        let j: u64 = 11 - jj
+                        for c in 0..3u64 { r[c] = std.num.min(r[c], bb[j * 6 + c]); r[c + 3] = std.num.max(r[c + 3], bb[j * 6 + c + 3]) }
+                        nr += cnt[j]
+                        right[j] = area(r) * nr.to_f64()
+                    }
+                    let l: [f64; 6] = none()
+                    let nl: u64 = 0
+                    for j in 0..11u64 {
+                        for c in 0..3u64 { l[c] = std.num.min(l[c], bb[j * 6 + c]); l[c + 3] = std.num.max(l[c + 3], bb[j * 6 + c + 3]) }
+                        nl += cnt[j]
+                        let cost: f64 = area(l) * nl.to_f64() + right[j + 1] + area(all) * 0.8
+                        if nl > 0 && nl < hi - lo && cost < best { best = cost; ax = k; cut = j }
+                    }
+                }
+            }
+        }
+        if ax == 3 && hi - lo <= 8 {
+            nodes[at * 8 + 3] = lo.to_f32()
+            nodes[at * 8 + 7] = (hi - lo).to_f32()
+        } else {
+            let m: u64 = lo
+            if ax < 3 {
+                let w: f64 = mid[ax + 3] - mid[ax]
+                for i in lo..hi {
+                    let q: u64 = order[i].to_u64() * 6
+                    let j: u64 = std.num.min(((b[q + ax].to_f64() + b[q + ax + 3].to_f64() - mid[ax]) / w * 12.0).to_u64(), 11)
+                    if j <= cut { let t: u32 = order[i]; order[i] = order[m]; order[m] = t; m += 1 }
+                }
+            } else { m = (lo + hi) / 2 }
+            nodes[at * 8 + 3] = used.to_f32()
+            nodes[at * 8 + 7] = 0.0
+            todo.push(used)
+            todo.push(lo)
+            todo.push(m)
+            todo.push(used + 1)
+            todo.push(m)
+            todo.push(hi)
+            used += 2
+        }
+    }
+    used
+}

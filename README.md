@@ -50,6 +50,28 @@ There are 31 ready-made setups. Here are six:
 
 ![The deck with its lid off, showing the drum, the tape path, and the circuit board](docs/images/tape-path.jpg)
 
+## Take a camcorder for a walk
+
+Press **Take a camcorder for a walk** and you are in a shopping mall after closing, looking through a tape recorded a thirtieth of a second ago. Music plays from the ceiling, somewhere ahead. Some of the lamps are failing. You may not be alone.
+
+![Four frames from the camcorder: the empty hall, the fountain court, a figure standing in the light of the camera's lamp, and the picture tearing as the camera is swung](docs/images/walk.jpg)
+
+You have weight: each step drops into the knees, starts and stops take a stride, and running leaves you out of breath. The camera hangs from your hands on springs. Swing it and its spinning drum lags, so the lines bend. Drop it and the tape jumps off the heads and the battery contacts let go. The light meter, white balance, and focus hunt as real ones do, and the microphone turns itself up when it is quiet.
+
+| Key | Does | Key | Does |
+|---|---|---|---|
+| W A S D | Walk | T | Throw it, or pick it up |
+| Shift | Run | G | Drop it |
+| Mouse | Look. Click first; Escape lets go | F | Lamp |
+| Wheel, Q and E | Zoom | V | See the camera without the tape |
+| C, Space | Crouch, jump | B | See it on the bench |
+| X | Shake it | N, R | Fresh battery, repair |
+| | | Tab | All its settings |
+
+The settings cover the person, lens, chip, circuits, battery, recorder, microphone, and mall, and there are seven ready-made walks. The date in the picture uses a plain system font. To use your own, save it as `web/fonts/stamp.ttf`, which Git ignores. The picture above uses [Analog Mono](https://gleeson.itch.io/analog-mono) by Andrew Gleeson.
+
+**Watch the tape** brings the recording back to the bench, where everything else works on it.
+
 ## Use the look in a game
 
 Press **Export look** and you get a zip of two shader passes and four small pictures that reproduce how the bench is set. The shaders come in WGSL, GLSL, HLSL, and Godot's language.

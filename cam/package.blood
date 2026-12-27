@@ -1,0 +1,5 @@
+Package {
+    name: "cam"
+    deps: [Dep { name: "abi", source: .Blood, caps: [] }]
+    ffi: Ffi { symbols: ["cam_*"] }
+}

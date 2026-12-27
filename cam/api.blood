@@ -1,0 +1,66 @@
+namespace cam.api
+// What JavaScript calls.
+@export("cam_mall") pub fn cam_mall() -> u64 { std.hot.box_new<cam.mall.Mall>(cam.mall.open()) }
+/// How many: boxes, things, loudspeakers, light places; and the shaders' boxes and faces.
+@export("cam_pack") pub fn cam_pack(h: u64, mut boxes: [f32], mut faces: [f32], mut things: [f32], mut o: [u32]) {
+    let m: cam.mall.Mall = std.hot.box_take<cam.mall.Mall>(h)
+    o[3] = cam.mall.pack(m, mut boxes, mut faces).to_u32()
+    let n: u32 = 0
+    for i in 0..m.boxes.len() { if m.boxes[i].mat != cam.mall.GHOST { n += 1 } }
+    o[0] = n
+    o[1] = m.things.len().to_u32()
+    o[2] = m.speakers.len().to_u32()
+    for i in 0..m.things.len() {
+        let t: cam.mall.Thing = m.things[i]
+        things[i * 5] = t.kind.to_f32(); things[i * 5 + 1] = t.x.to_f32(); things[i * 5 + 2] = t.y.to_f32(); things[i * 5 + 3] = t.z.to_f32(); things[i * 5 + 4] = t.turn.to_f32()
+    }
+    std.hot.box_put<cam.mall.Mall>(h, move m)
+}
+@export("cam_bvh") pub fn cam_bvh(b: [f32], n: u32, mut nodes: [f32], mut order: [u32]) -> u32 { cam.bvh.build(b, n.to_u64(), mut nodes, mut order).to_u32() }
+
+// ---------- The camcorder and whoever carries it ----------
+@export("cam_open") pub fn cam_open(seed: u32) -> u64 { std.hot.box_new<cam.world.World>(cam.world.open(seed.to_u64())) }
+@export("cam_set") pub fn cam_set(h: u64, i: u32, x: f64) {
+    let w: cam.world.World = std.hot.box_take<cam.world.World>(h)
+    if i.to_u64() < cam.p.COUNT { w.v[i.to_u64()] = x }
+    std.hot.box_put<cam.world.World>(h, move w)
+}
+@export("cam_get") pub fn cam_get(h: u64, mut o: [f64]) {
+    let w: cam.world.World = std.hot.box_take<cam.world.World>(h)
+    for i in 0..cam.p.COUNT { o[i] = w.v[i] }
+    std.hot.box_put<cam.world.World>(h, move w)
+}
+/// One field: what the hands do goes in; the shaders' numbers, the recorder's troubles, and what the microphone is told come out.
+@export("cam_field") pub fn cam_field(h: u64, i: [f64], mut u: [f32], mut knots: [f32], mut say: [f32]) {
+    let w: cam.world.World = std.hot.box_take<cam.world.World>(h)
+    cam.world.field(mut w, i)
+    for k in 0..256u64 { u[k] = w.u[k] }
+    for k in 0..knots.len() { knots[k] = w.knots[k] }
+    for k in 0..say.len() { say[k] = w.say[k] }
+    std.hot.box_put<cam.world.World>(h, move w)
+}
+@export("cam_look") pub fn cam_look(h: u64, mut o: [f64]) {
+    let w: cam.world.World = std.hot.box_take<cam.world.World>(h)
+    cam.world.look(w, mut o)
+    std.hot.box_put<cam.world.World>(h, move w)
+}
+@export("cam_mend") pub fn cam_mend(h: u64) {
+    let w: cam.world.World = std.hot.box_take<cam.world.World>(h)
+    cam.world.mend(mut w)
+    std.hot.box_put<cam.world.World>(h, move w)
+}
+
+// ---------- Its microphone: another copy of this module, in the audio thread ----------
+@export("cam_mic_open") pub fn cam_mic_open(sr: f64) -> u64 { std.hot.box_new<cam.mic.Mic>(cam.mic.open(sr)) }
+@export("cam_mic_tell") pub fn cam_mic_tell(h: u64, v: [f64], say: [f32]) {
+    let m: cam.mic.Mic = std.hot.box_take<cam.mic.Mic>(h)
+    cam.mic.tell(mut m, v, say)
+    std.hot.box_put<cam.mic.Mic>(h, move m)
+}
+@export("cam_mic_run") pub fn cam_mic_run(h: u64, mut out: [f32]) -> f64 {
+    let m: cam.mic.Mic = std.hot.box_take<cam.mic.Mic>(h)
+    cam.mic.run(mut m, mut out)
+    let g: f64 = cam.mic.level(m)
+    std.hot.box_put<cam.mic.Mic>(h, move m)
+    g
+}

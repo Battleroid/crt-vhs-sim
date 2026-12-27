@@ -25,7 +25,8 @@ pub const RF: u64 = 13      // of a strong station
 pub const RFN: u64 = 14
 pub const TEN: u64 = 15
 pub const SLOW: u64 = 16    // how fast time goes
-pub const SAYS: u64 = 17
+pub const WIRE: u64 = 17    // 1: listen at the deck's sound output and not in the room
+pub const SAYS: u64 = 18
 
 pub struct Fm { ph: f64, z_re: f64, z_im: f64, lp1: f64, lp2: f64, de: f64, env: f64, cenv: f64, rng: u64 }
 fn fm(seed: u64) -> Fm { Fm { ph: 0.0, z_re: 1.0, z_im: 0.0, lp1: 0.0, lp2: 0.0, de: 0.0, env: 0.001, cenv: 0.001, rng: seed } }
@@ -256,8 +257,9 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
     let laced: bool = e.st[LOAD] > 0.98
     let per: f64 = RATE / 59.94
     let hz: f64 = fields(e)
-    let playing: bool = laced && (mode == 1.0 || mode == 3.0)
-    let rec: bool = laced && mode == 2.0
+    let playing: bool = laced && (mode == 1.0 || mode == 3.0 || mode == 6.0)
+    let rec: bool = laced && (mode == 2.0 || mode == 6.0)
+    let ahead: f64 = if mode == 6.0 { sim.mech.AHEAD * per } else { 0.0 }
     let hifi: bool = e.v[sim.p.A_TRACK] > 0.5
     let link: f64 = e.v[sim.p.VCR_LINK]
     let tuner: bool = e.v[sim.p.TV_INPUT] > 0.5
@@ -299,11 +301,11 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
         if rec {
             // The heads magnetize the tape as it goes by. The store has one place for each 1/48000 s of tape.
             let a: f64 = std.f64.floor(e.wpos)
-            let b: f64 = std.f64.floor(at)
+            let b: f64 = std.f64.floor(at + ahead)
             if b - a > 64.0 || b < a { a = b - 1.0 }
             let top: f64 = (e.lin.len() - 1).to_f64()
             lay(mut e, inl, inr, bias, std.num.clamp(a + 1.0, 0.0, top).to_u64(), std.num.clamp(b + 1.0, 0.0, top).to_u64())
-            e.wpos = at
+            e.wpos = at + ahead
         }
         if playing {
             let w: f64 = std.num.min(std.f64.abs(e.sp) * 1.0, 3.0)
@@ -407,7 +409,9 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
         e.click_ph = wrap(e.click_ph + e.click_hz * dt)
         m += e.click * e.click * (std.f64.sin(e.click_ph * TAU) + e.n2 * 1.5) * 0.35
         let o: f64 = cone + m * mach * 1.6
-        out[i * 2] = std.num.clamp(o * 0.97, -1.0, 1.0).to_f32()
-        out[i * 2 + 1] = std.num.clamp(o * 1.0, -1.0, 1.0).to_f32()
+        let wire: bool = e.st[WIRE] > 0.5
+        let vl: f64 = e.v[sim.p.A_VOLUME] * 1.6
+        out[i * 2] = std.num.clamp(if wire { dl * vl } else { o * 0.97 }, -1.0, 1.0).to_f32()
+        out[i * 2 + 1] = std.num.clamp(if wire { dr * vl } else { o * 1.0 }, -1.0, 1.0).to_f32()
     }
 }

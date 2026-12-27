@@ -1,0 +1,99 @@
+# key|group|label|unit|lo|hi|def|choices
+# lens
+lens_mm|cam_lens|Focal length|mm|4|60|4.6
+lens_wide|cam_lens|Wide-angle adapter||0|1|1|Off,On
+lens_f|cam_lens|Widest opening|f/|1.2|4|1.6
+lens_iris|cam_lens|Iris||0|1|0|Automatic,By hand
+lens_stop|cam_lens|Opening, by hand|f/|1.2|22|4
+af_mode|cam_lens|Focus||0|1|0|Automatic,By hand
+focus_m|cam_lens|Distance, by hand|m|0.2|40|4
+af_speed|cam_lens|Focus motor speed|1/m/s|0.05|10|1.4
+zoom_speed|cam_lens|Zoom motor speed|x/s|0.2|6|1.6
+lens_veil|cam_lens|Light scattered in the glass|%|0|30|2
+lens_dist|cam_lens|Barrel distortion|%|-10|30|5
+lens_vig|cam_lens|Darker corners|%|0|90|25
+lens_tilt|cam_lens|Lens knocked crooked|%|0|100|0
+steady|cam_lens|Steady shot||0|1|0|Off,On
+steady_hz|cam_lens|Steady shot works above|Hz|0.2|10|1
+# chip
+ccd_shutter|cam_ccd|Shutter|1/s|60|10000|60
+ccd_qe|cam_ccd|Light turned into charge|%|5|90|35
+ccd_well|cam_ccd|Charge a cell holds|ke|4|120|36
+ccd_read|cam_ccd|Readout noise|e|1|400|40
+ccd_dark|cam_ccd|Dark charge a field, at 25 C|e|0|400|12
+ccd_temp|cam_ccd|Chip temperature|C|-10|90|38
+ccd_smear|cam_ccd|Smear into the columns|%|0|2|0.03
+# circuits
+ae_level|cam_circuits|Brightness it aims for|%|10|90|54
+ae_speed|cam_circuits|Iris motor speed|stops/s|0.2|20|3.5
+agc_max|cam_circuits|Most gain|dB|0|36|18
+wb_mode|cam_circuits|White balance||0|3|0|Automatic,Indoors,Outdoors,By hand
+wb_r|cam_circuits|Red gain, by hand|x|0.3|3|1
+wb_b|cam_circuits|Blue gain, by hand|x|0.3|3|1
+cam_gamma|cam_circuits|Gamma||0.3|1|0.45
+cam_knee|cam_circuits|Highlights give way from|%|40|110|78
+cam_detail|cam_circuits|Sharpening|%|0|300|70
+cam_chroma|cam_circuits|Color|%|0|250|110
+cam_noise|cam_circuits|Circuit noise|mV|0|60|2
+cam_setup|cam_circuits|Black level|mV|-60|100|0
+cam_date|cam_circuits|Date on the picture||0|1|1|Off,On
+# power
+bat_charge|cam_power|Battery charge|%|0|100|80
+bat_r|cam_power|Battery resistance|Ohm|0.02|4|0.2
+bat_contact|cam_power|Contact resistance|Ohm|0|4|0.03
+bat_bounce|cam_power|Contacts let go at|g|2|200|28
+psu_cap|cam_power|Supply capacitor|uF|100|22000|3300
+psu_ripple|cam_power|Converter ripple|mV|0|80|1
+psu_khz|cam_power|Converter frequency|kHz|16|400|62
+lamp|cam_power|Lamp on the camera||0|1|0|Off,On
+lamp_w|cam_power|Lamp power|W|1|30|10
+# hands
+hand_tremor|cam_body|Tremble|x|0|8|1
+hand_hz|cam_body|Tremble rate|Hz|3|16|8.5
+hand_mass|cam_body|Camera weight|kg|0.2|8|1.2
+hand_stiff|cam_body|Grip|Hz|0.8|12|3
+hand_damp|cam_body|Grip damping||0.05|1.5|0.5
+body_mass|cam_body|Weight of the person|kg|35|180|80
+hand_bob|cam_body|Bounce of each step|x|0|4|1
+gait_sway|cam_body|Sway from foot to foot|x|0|4|1
+body_lean|cam_body|Lean into starts, stops, and turns|x|0|4|1
+breath|cam_body|Breathing|x|0|6|1
+walk_v|cam_body|Walking speed|m/s|0.3|3|1.5
+run_v|cam_body|Running speed|m/s|2|9|4.6
+throw_v|cam_body|Throw|m/s|1|15|6
+throw_spin|cam_body|Spin of a throw|turns/s|0|6|1.2
+cam_bounce|cam_body|Bounciness||0|0.9|0.35
+cam_weak|cam_body|Damage from falls|%|0|300|60
+# the recorder in the camera
+gyro_bw|cam_deck|Drum servo bandwidth|Hz|0.3|20|9
+gyro|cam_deck|Turning drags on the drum|%|0|400|100
+drum_rate|cam_deck|Drum turns|1/s|20|60|45
+shock_lift|cam_deck|Tape jumps off the head|um/g|0|1|0.05
+shock_hz|cam_deck|Tape rings at|Hz|20|600|110
+wow_shake|cam_deck|Shaking pulls the tape|%|0|400|100
+# microphone
+mic_kind|cam_mic|Microphone||0|1|1|Mono,Stereo
+mic_width|cam_mic|Angle between the capsules|deg|0|180|110
+mic_card|cam_mic|How much it hears in front|%|0|100|60
+mic_self|cam_mic|Microphone hiss|dBA|5|60|27
+mic_touch|cam_mic|Handling noise|x|0|8|1
+mic_wind|cam_mic|Wind|x|0|8|1
+mic_motor|cam_mic|Motor noise|x|0|8|1
+mic_low|cam_mic|Low cut|Hz|10|600|90
+mic_alc|cam_mic|Automatic level||0|1|1|Off,On
+mic_most|cam_mic|Most gain|dB|0|60|34
+mic_back|cam_mic|Level comes back in|s|0.05|10|1.6
+mic_out|cam_mic|Listen through||0|1|0|Headphones,TV speaker
+# the mall
+mall_lights|mall|Hall lights|%|0|300|100
+mall_shops|mall|Shops and signs|%|0|300|100
+mall_bad|mall|Failing tubes||0|1|1|Off,On
+mall_sky|mall|Sky over the fountain|%|0|400|60
+mall_mains|mall|Mains||0|1|0|60 Hz,50 Hz
+mall_flicker|mall|Tubes flicker with the mains|%|0|100|35
+mall_music|mall|Music|dB|-40|20|0
+mall_speed|mall|Music speed|%|40|130|88
+mall_soak|mall|Sound soaked up by the walls|%|2|80|11
+mall_hum|mall|Hum and air|dB|-40|20|0
+mall_water|mall|Fountain|dB|-60|20|0
+mall_odd|mall|How strange it gets|%|0|100|40

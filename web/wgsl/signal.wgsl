@@ -195,7 +195,7 @@ fn cur(t: f32, m: u32) -> f32 { let i = floor(t); let f = t - i; let k = m + u32
   // Each speck of tape rides through the gap's field (Karlqvist), and 16 kinds of particle in each of 4 depths flip as it passes their two
   // thresholds: a Preisach model. What they are as they leave is what is recorded.
   // Done twice a sample, or the fifth harmonic of the carrier would fold back into it.
-  if (id.x >= W.count) { return; } let m = W.start + id.x; for (var ha = 0u; ha < 2u; ha++) { let g = P.rec_gap * 0.5; let depth = vec4f(0.06, 0.235, 0.575, 1.4) + 0.03;
+  if (id.x >= W.count) { return; } let m = W.start + id.x; for (var ha = 0u; ha < 2u; ha++) { let g = P.rec_gap * 0.5; let depth = vec4f(0.06, 0.235, 0.575, 1.4) + 0.03 + hand(m, 1u); /* a camera that is knocked throws the tape off its drum, and the field does not reach it */
   let sc = P.hc * (1.0 - P.sq) * 1.3; let su = P.hc * (1.0 - P.sq) * 0.9; let zc = vec4f(-1.15, -0.32, 0.32, 1.15); let hc = P.hc + sc * zc;
   var s0 = mat4x4f(1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, -1, -1, 1, -1, 1); var s1 = s0; var s2 = s0; var s3 = s0;
   for (var i = 0u; i < 28u; i++) {
@@ -207,11 +207,16 @@ fn cur(t: f32, m: u32) -> f32 { let i = floor(t); let f = t - i; let k = m + u32
   let o = vec4f(1); let b = MAG8 + 8u * ha; wr8(b, m, dot(s0 * o, o) / 16.0 * P.sq); wr8(b + 2u, m, dot(s1 * o, o) / 16.0 * P.sq); wr8(b + 4u, m, dot(s2 * o, o) / 16.0 * P.sq); wr8(b + 6u, m, dot(s3 * o, o) / 16.0 * P.sq); }
 }
 const SLOT = 177344u;
+/// What a camcorder's drum and tape did under the hand, at m: 0 how late the drum is, us; 1 how far the tape stands off, um. Nothing in a deck on a shelf.
+const HN = 10528u;
+fn hand(n8: u32, k: u32) -> f32 { if (T[HN + 2048u] < 0.5) { return 0.0; } let t = f32(bitcast<i32>(n8 - P.n80)) / f32(P.n8) * 256.0; let i = i32(floor(t)); let b = i32(P.scan % 4u) * 256; return mix(T[HN + u32((b + i) & 1023) * 2u + k], T[HN + u32(min(b + i + 1, b + 255) & 1023) * 2u + k], t - f32(i)); }
+/// The same in samples. The servo has lost it past 150 us: it slips on to the next pulse.
+fn late8(m: u32) -> f32 { let l = hand(m, 0u); return (l - 300.0 * floor(l / 300.0 + 0.5)) * P.fs * 2.0; }
 fn info() -> u32 { return (P.tracks + 63u) & ~63u; }
 @compute @workgroup_size(128) fn lay(@builtin(global_invocation_id) id: vec3u) { // onto the tape. a = 1: the end of the track before
   let q0 = bitcast<i32>(W.start - P.n80) + i32(P.sw * 2.0) + i32(W.a * P.n8); let w0 = max(q0, 0) / 4; let w1 = min(q0 + i32(W.count), i32(P.n8)) / 4; let w = w0 + i32(id.x); if (w > w1 || w1 <= 0) { return; }
   let tr = P.rec_track - W.a; if (tr >= P.tracks) { return; } var out = vec4f(0);
-  for (var j = 0; j < 4; j++) { let m = u32(w * 4 + j - i32(W.a * P.n8) - i32(P.sw * 2.0)) + P.n80; var s = 0.0; for (var l = 0u; l < 4u; l++) { for (var k = 0u; k < 48u; k++) { s += T[(16u + l) * FIR + 2u * k] * rd8(MAG8 + 2u * l, m + 24u - k) + T[(16u + l) * FIR + 2u * k + 1u] * rd8(MAG8 + 8u + 2u * l, m + 23u - k); } } out[j] = s; }
+  for (var j = 0; j < 4; j++) { let m0 = u32(w * 4 + j - i32(W.a * P.n8) - i32(P.sw * 2.0)) + P.n80; let d = late8(m0) * 2.0; /* a late head meets this place on the tape later: in half samples */ let fr = d - floor(d); var s = 0.0; for (var e = 0; e < select(1, 2, fr > 0.001); e++) { let di = i32(floor(d)) + e; let m = m0 + u32(di >> 1u); let h = u32(di & 1); let g = select(1.0 - fr, fr, e == 1); for (var l = 0u; l < 4u; l++) { for (var k = 0u; k < 48u; k++) { let q = m + 24u - k; s += g * (T[(16u + l) * FIR + 2u * k] * rd8(MAG8 + 2u * l + 8u * h, q) + T[(16u + l) * FIR + 2u * k + 1u] * rd8(MAG8 + 8u - 8u * h + 2u * l, q - 1u + h)); } } } out[j] = s; }
   tape[info() + tr * SLOT + u32(w)] = pack4x8snorm(out * 0.8);
   if (id.x == 0u) { tape[tr] = W.b; }
 }
