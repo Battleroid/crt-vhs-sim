@@ -1,0 +1,14 @@
+namespace sim.noise
+fn count(does: f64, a: i64, b: i64) -> u64 {
+    let n: u64 = 0
+    for i in a..b { if sends(does, i) { n = n + 1 } }
+    n
+}
+test "a phone gallops while it signals, then buzzes" {
+    // Signaling: twelve bursts in 102 frames. Speech: 25 in 26. An idle phone falls silent again.
+    assert count(1.0, 60, 162) == 12
+    assert count(1.0, 520, 546) == 25
+    assert count(2.0, 0, 26) == 25
+    assert count(0.0, 600, 4096) == 0
+    assert count(1.0, RINGS, 4096) == 0
+}

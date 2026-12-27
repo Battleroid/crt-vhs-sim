@@ -13,11 +13,19 @@ pub struct Spec {
     pub hv: f64                   // kV
     pub spot: f64                 // spot at the middle, 1 sigma, m, at low current
     pub blow: f64                 // growth of the spot with current, m per root mA
-    pub phos: f64                 // 0 P22, 1 P4, 2 P31
+    pub phos: f64                 // 0 P22, else a tube of one color: 1 P4, 2 P31, as in PHOSPHORS
 
     pub pin: f64                  // east-west correction the set was built with
     pub peak: f64                 // beam current at full drive, mA a gun
 }
+/// Tubes of one color: light in linear sRGB, then how it fades: a quick part and a slow one, each its share and its time, s.
+pub const PHOSPHORS: [[f64; 7]; 5] = [
+    [0.82, 0.98, 1.25, 0.3, 0.0002, 0.04, 0.006],
+    [0.12, 1.15, 0.28, 0.3, 0.0006, 0.12, 0.045],
+    [1.86, 0.72, 0.02, 0.4, 0.002, 0.5, 0.0056],
+    [0.03, 0.41, 1.73, 0.3, 0.00004, 0.04, 0.0009],
+    [0.05, 1.0, 0.06, 0.3, 0.03, 0.55, 0.13],
+]
 pub fn spec(k: u64) -> Spec {
     if k == 1 { return Spec { w: 0.4, h: 0.3, rx: 4.0, ry: 4.0, throw: 0.275, sep: 0.0055, delta: 0.0, mask: 1.0, pitch: 0.5, open: 24.0, hv: 27.0, spot: 0.00022, blow: 0.00016, phos: 0.0, pin: 0.0, peak: 0.9 } }
     if k == 2 { return Spec { w: 0.28, h: 0.21, rx: 0.85, ry: 0.85, throw: 0.215, sep: 0.0055, delta: 0.0, mask: 1.0, pitch: 0.28, open: 24.0, hv: 22.0, spot: 0.00014, blow: 0.0001, phos: 0.0, pin: 0.0, peak: 0.5 } }

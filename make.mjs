@@ -20,4 +20,4 @@ put('web/params.json', JSON.stringify(list));
 
 const what = process.argv[2];
 if (what === 'test') run('test');
-else { run('check'); if (what !== 'check') run('build', 'sim.api', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o', 'web/sim.wasm'); }
+else { run('check'); if (what !== 'check') run('build', 'sim.api', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o', 'web/sim.wasm'); if (what !== 'check') run('build', 'term.api', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o', 'web/term.wasm'); }

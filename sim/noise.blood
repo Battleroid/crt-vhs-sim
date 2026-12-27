@@ -55,14 +55,32 @@ pub fn kind(i: u64) -> Kind {
     if i == 2 { return Kind { shape: 3.0, at: SMPS, volts: 0.35, wave: 1000.0, hz: 67000.0, rf_hz: 67000.0, rf_volts: 0.0012 } }
     // 27.185 MHz folds nowhere in a cable but is rectified there; its second harmonic lands 0.88 MHz under channel 2's carrier.
     if i == 3 { return Kind { shape: 4.0, at: CB, volts: 0.25, wave: 11.0, hz: 400.0, rf_hz: -880000.0, rf_volts: 0.01 } }
-    if i == 4 { return Kind { shape: 5.0, at: GSM, volts: 0.5, wave: 0.33, hz: 216.7, rf_hz: 216.7, rf_volts: 0.0004 } }
+    if i == 4 { return Kind { shape: 5.0, at: GSM, volts: 0.5, wave: 0.33, hz: FRAME, rf_hz: FRAME, rf_volts: 0.0004 } }
     if i == 5 { return Kind { shape: 6.0, at: MICRO, volts: 0.25, wave: 0.12, hz: 60.0, rf_hz: 60.0, rf_volts: 0.0004 } }
     if i == 6 { return Kind { shape: 7.0, at: TV, volts: 0.0, wave: 1e5, hz: 1.0, rf_hz: 1.0, rf_volts: 0.0 } }
     if i == 7 { return Kind { shape: 0.0, at: TV2, volts: 0.06, wave: 1000.0, hz: 1573426.0, rf_hz: 1716000.0, rf_volts: 0.0025 } }
     Kind { shape: 8.0, at: TV, volts: 0.0, wave: 1e6, hz: 60.0, rf_hz: 60.0, rf_volts: 0.0 }
 }
-pub struct State { pub ph: Vec<f64>, pub strike: f64, pub power: f64 }
-pub fn open() -> State { State { ph: Vec.filled<f64>(SOURCES * VICTIMS, 0.0), strike: 9.0, power: 0.0 } }
+pub struct State { pub ph: Vec<f64>, pub strike: f64, pub power: f64, pub does: f64 }
+pub fn open() -> State { State { ph: Vec.filled<f64>(SOURCES * VICTIMS, 0.0), strike: 9.0, power: 0.0, does: -1.0 } }
+
+// A GSM phone sends in one of eight time slots, so once in each frame of 4.615 ms, and not in every frame. This says in which, from the
+// maps in GSM 05.02 clause 7: one burst to ask for a channel; then its own signaling channel, four frames in 51 with four more in every
+// second 51, which is the gallop; then speech, 25 frames of 26, which is the steady buzz. All of it comes round again after 4096 frames.
+pub const FRAME: f64 = 216.684 // frames a second
+pub const SETUP: i64 = 460     // frames of signaling before a call gets its speech channel
+pub const RINGS: i64 = 2700    // the caller gives up
+pub fn sends(does: f64, frame: i64) -> bool {
+    if frame < 0 { return false }
+    if does > 1.5 { return frame % 26 != 25 }
+    if frame == 2 { return true }
+    if frame < 60 { return false }
+    if frame < 60 + SETUP {
+        let k: i64 = (frame - 60) % 102
+        return k >= 15 && k < 19 || k >= 47 && k < 51 || k >= 66 && k < 70
+    }
+    does > 0.5 && frame < RINGS && frame % 26 != 25
+}
 
 pub fn level(v: [f64], i: u64) -> f64 {
     if i == 0 { return if v[sim.p.I_DIMMER] < 1.0 || v[sim.p.I_DIMMER] > 99.0 { 0.0 } else { std.f64.sin(3.14159 * v[sim.p.I_DIMMER] * 0.01) } }
@@ -73,6 +91,12 @@ pub fn level(v: [f64], i: u64) -> f64 {
     if i == 5 { return std.f64.sqrt(v[sim.p.I_MW] / 5.0) }
     if i == 7 { return v[sim.p.I_TV2] * 0.01 }
     0.0
+}
+/// What a set makes of a phone beside it, in volts at its amplifiers' inputs: 900 MHz goes through a plastic case, and the bend in the first
+/// transistor turns its strength, squared, into a push that lasts as long as the burst.
+pub fn at_set(v: [f64], things: [Thing]) -> f64 {
+    let e: f64 = kind(4).volts * level(v, 4) * reach(gap(things[TV].p, things[GSM].p), 0.33)
+    e * e * 0.0003
 }
 /// Fills the rows for a block of `n` samples at `fs`. `storm`: a random number for whether lightning strikes in it.
 pub fn rows(mut s: State, v: [f64], things: [Thing], n: f64, fs: f64, storm: f64, storm2: f64, mut out: [f32], at: u64) {
@@ -93,15 +117,24 @@ pub fn rows(mut s: State, v: [f64], things: [Thing], n: f64, fs: f64, storm: f64
             let j: u64 = q * SOURCES + i
             let ph: f64 = if i == 6 { s.strike } else { s.ph[j] }
             out[o] = k.shape.to_f32()
+            if i == 4 {
+                // Which of the frames in this block have a burst: twelve bits, from the frame before the block's first.
+                if level(v, i) == 0.0 || s.does != v[sim.p.GSM_DOES] { ph = 0.0; s.ph[j] = 0.0 }
+                let bits: u64 = 0
+                let first: i64 = std.f64.floor(ph).to_i64() - 1
+                for b in 0..12u64 { if sends(v[sim.p.GSM_DOES], first + b.to_i64()) { bits = bits | (1u64 << b) } }
+                out[o] = (5 + bits * 16).to_f32()
+            }
             out[o + 1] = volts.to_f32()
             out[o + 2] = ph.to_f32()
             out[o + 3] = (hz / fs).to_f32()
             if i == 6 { out[o + 3] = (1.0 / fs).to_f32() }
-            let nx: f64 = s.ph[j] + hz * secs
+            let nx: f64 = s.ph[j] + (if i == 4 { FRAME } else { hz }) * secs
             // Slow ones keep a count of cycles, so that no two are alike.
             s.ph[j] = nx - 4096.0 * std.f64.floor(nx / 4096.0)
         }
     }
+    s.does = v[sim.p.GSM_DOES]
 }
 /// The field of a dipole of moment `m` (A m2, along `dir`) at `p` from it, in tesla.
 pub fn dipole(p: V3, dir: V3, m: f64) -> V3 {

@@ -1,0 +1,199 @@
+namespace term.shell
+// The toy computer: it starts, takes a line at a time, and sends its answers down a wire at 19,200 bits a second.
+
+const NONE: u64 = 18446744073709551615
+const RATE: f64 = 1920.0 // characters a second
+
+pub struct Machine {
+    pub scr: term.screen.Screen
+    pub disk: term.disk.Disk
+    pub cwd: u64, pub home: u64
+    pub line: str
+    pub past: Vec<str>, pub back: u64
+    pub wire: std.bytes.Bytes, pub sent: u64, pub room: f64
+    pub keys: Vec<u64>
+    pub mode: u64 // 0 taking lines, 1 snake, 2 rain, 3 train
+    pub busy: bool // still answering, so the prompt has yet to come
+    pub now: f64, pub up: f64, pub hold: f64
+    pub rnd: u64
+    pub wish: u64
+    pub g: Vec<i64> // what the running game remembers
+    pub tick: f64
+}
+pub fn start(seed: u64) -> Machine {
+    let d: term.disk.Disk = term.disk.factory()
+    let home: u64 = term.disk.find(d, 0, "/home/guest")
+    let m: Machine = Machine { scr: term.screen.blank(), disk: d, cwd: home, home: home, line: "", past: [], back: 0, wire: std.bytes.Bytes.new(), sent: 0, room: 0.0, keys: [], mode: 0, busy: true, now: 0.0, up: 0.0, hold: 0.0, rnd: seed % 1000003 + 7, wish: 0, g: [], tick: 0.0 }
+    boot(mut m)
+    m
+}
+/// 7 makes the wire wait a third of a second.
+fn boot(mut m: Machine) {
+    m.up = 0.0
+    m.wire.push_str("\u{c}\u{1}BENCH-DOS PROM 2.1\u{2}\n\nMemory  64 KB ")
+    for i in 0..8u64 {
+        m.wire.push_str("\u{7}.")
+    }
+    m.wire.push_str(" OK\nTape    \u{7}\u{7}found\nMouse   \u{7}what is a mouse\n\nStarting Toy Unix\u{7}.\u{7}.\u{7}.\n\n")
+    m.wire.push_str("\u{1}Welcome.\u{2} Nothing you type here can break anything.\nType \u{1}help\u{2} and press Enter to see what it can do.\n\n")
+    m.busy = true
+}
+fn dice(mut m: Machine, n: u64) -> u64 {
+    m.rnd = (m.rnd * 48271) % 2147483647
+    (m.rnd >> 4) % n
+}
+fn say(mut m: Machine, t: str) { m.wire.push_str(t) }
+fn where_am_i(m: Machine) -> str {
+    let p: str = term.disk.path_of(m.disk, m.cwd)
+    let h: str = term.disk.path_of(m.disk, m.home)
+    if !p.starts_with(h) { return p }
+    let s: str = "~"
+    s.push(p[h.len()..p.len()])
+    s
+}
+fn prompt(mut m: Machine) {
+    let w: str = where_am_i(m)
+    say(mut m, "\u{1}guest@bench\u{2}:")
+    say(mut m, w)
+    m.wire.push_byte(36)
+    say(mut m, " ")
+    m.line = ""
+    m.back = m.past.len()
+}
+
+pub fn key(mut m: Machine, k: u64) {
+    if k == 3 {
+        // Control-C stops whatever it is.
+        m.keys.clear()
+        m.wire.clear()
+        m.sent = 0
+        m.hold = 0.0
+        if m.mode != 0 { leave(mut m) } else {
+            say(mut m, "\u{2}^C\n")
+            m.busy = true
+        }
+        return
+    }
+    if m.keys.len() < 200 { m.keys.push(k) }
+}
+fn leave(mut m: Machine) {
+    m.mode = 0
+    m.scr.hide = false
+    m.busy = true
+    say(mut m, "\u{c}")
+}
+pub fn step(mut m: Machine, dt: f64, now: f64) -> u64 {
+    m.now = now
+    m.up = m.up + dt
+    if m.mode == 0 { talk(mut m, dt) } else { term.games.step(mut m, dt) }
+    let w: u64 = m.wish
+    m.wish = 0
+    w
+}
+fn talk(mut m: Machine, dt: f64) {
+    m.room = std.num.min(m.room + dt * RATE, 200.0)
+    if m.hold > 0.0 {
+        m.hold = m.hold - dt
+        return
+    }
+    while m.sent < m.wire.len() && m.room >= 1.0 {
+        let c: u8 = m.wire.view_of()[m.sent]
+        m.sent = m.sent + 1
+        m.room = m.room - 1.0
+        if c == 7 {
+            m.hold = 0.12
+            return
+        }
+        term.screen.receive(mut m.scr, c)
+    }
+    if m.sent < m.wire.len() { return }
+    m.wire.clear()
+    m.sent = 0
+    if m.busy {
+        m.busy = false
+        prompt(mut m)
+        return
+    }
+    let ks: Vec<u64> = std.mem.take(mut m.keys)
+    for i in 0..ks.len() {
+        if m.busy || m.mode != 0 { m.keys.push(ks[i]) } else { typed(mut m, ks[i]) }
+    }
+}
+fn swap(mut m: Machine, t: str) {
+    for i in 0..m.line.len() { say(mut m, "\u{8} \u{8}") }
+    say(mut m, t)
+    m.line = t.clone()
+}
+fn typed(mut m: Machine, k: u64) {
+    if k == 13 || k == 10 {
+        say(mut m, "\n")
+        let l: str = m.line.trim()
+        if !l.is_empty() { m.past.push(l.clone()) }
+        m.busy = true
+        term.commands.line(mut m, l)
+    } else if k == 8 {
+        let n: u64 = m.line.len()
+        if n > 0 {
+            let cut: str = m.line[0..n - 1].clone()
+            m.line = cut
+            say(mut m, "\u{8} \u{8}")
+        }
+    } else if k == 21 { swap(mut m, "") } else if k == 12 {
+        say(mut m, "\u{c}")
+        m.busy = true
+    } else if k == 128 || k == 129 {
+        if k == 128 && m.back > 0 { m.back = m.back - 1 } else if k == 129 && m.back < m.past.len() { m.back = m.back + 1 } else { return }
+        let t: str = if m.back < m.past.len() { m.past[m.back].clone() } else { "" }
+        swap(mut m, t)
+    } else if k == 9 { finish(mut m) } else if k >= 32 && k < 127 && m.line.len() < 200 {
+        let c: str = std.text.from_utf8([k.to_u8()]) catch { std.Malformed {} => "" }
+        m.line.push(c)
+        say(mut m, c)
+    }
+}
+/// Tab: the rest of the name, when only one fits.
+fn finish(mut m: Machine) {
+    let words: Vec<str> = m.line.split(" ")
+    let w: str = words[words.len() - 1].clone()
+    if w.is_empty() { return }
+    let fits: Vec<str> = []
+    if words.len() == 1 { for t in term.commands.known() { if t.starts_with(w) { fits.push(t.clone()) } } }
+    let cut: u64 = 0
+    for i in 0..w.len() { if w.byte(i) == 47 { cut = i + 1 } }
+    let dir: str = w[0..cut]
+    let head: str = w[cut..w.len()]
+    let at: u64 = if cut == 0 { m.cwd } else { term.disk.find(m.disk, m.cwd, dir) }
+    if words.len() > 1 && at != NONE {
+        for t in term.disk.names(m.disk, at, head.starts_with(".")) {
+            if t.starts_with(head) {
+                let f: str = dir.clone()
+                f.push(t)
+                let i: u64 = term.disk.child(m.disk, at, t)
+                if i != NONE && m.disk.all[i].dir { f.push("/") }
+                fits.push(f)
+            }
+        }
+    }
+    if fits.len() == 1 {
+        let rest: str = fits[0][w.len()..fits[0].len()]
+        m.line.push(rest)
+        say(mut m, rest)
+    }
+}
+pub fn restart(mut m: Machine) { boot(mut m) }
+pub fn play(mut m: Machine, which: u64) {
+    m.mode = which
+    m.tick = 0.0
+    m.wire.clear()
+    m.sent = 0
+    m.keys.clear()
+    m.scr.hide = true
+    m.scr.ink = 0
+    term.screen.clear(mut m.scr)
+    term.games.begin(mut m)
+}
+pub fn quit(mut m: Machine, last: str) {
+    leave(mut m)
+    say(mut m, last)
+}
+pub fn roll(mut m: Machine, n: u64) -> u64 { dice(mut m, n) }

@@ -1,0 +1,29 @@
+namespace term.api
+// What JavaScript calls. The computer lives in a box with a number for a name.
+
+@export("tm_open") pub fn tm_open(seed: u32) -> u64 { std.hot.box_new<term.shell.Machine>(term.shell.start(seed.to_u64())) }
+/// A key: a character, or 128 up, 129 down, 130 left, 131 right.
+@export("tm_key") pub fn tm_key(h: u64, k: u32) {
+    let m: term.shell.Machine = std.hot.box_take<term.shell.Machine>(h)
+    term.shell.key(mut m, k.to_u64())
+    std.hot.box_put<term.shell.Machine>(h, move m)
+}
+/// `dt` seconds on. `now`: seconds since 1970, by the clock on the wall. Gives what the computer asks of the terminal itself, or 0.
+@export("tm_step") pub fn tm_step(h: u64, dt: f64, now: f64) -> u32 {
+    let m: term.shell.Machine = std.hot.box_take<term.shell.Machine>(h)
+    let w: u64 = term.shell.step(mut m, dt, now)
+    std.hot.box_put<term.shell.Machine>(h, move m)
+    w.to_u32()
+}
+/// Draws the screen, 704 by 482, four bytes a dot.
+@export("tm_draw") pub fn tm_draw(h: u64, cursor: u32, mut o: [u8]) {
+    let m: term.shell.Machine = std.hot.box_take<term.shell.Machine>(h)
+    term.screen.draw(m.scr, cursor > 0, mut o)
+    std.hot.box_put<term.shell.Machine>(h, move m)
+}
+/// The screen as characters, for the checks and for screen readers.
+@export("tm_text") pub fn tm_text(h: u64, mut o: [u8]) {
+    let m: term.shell.Machine = std.hot.box_take<term.shell.Machine>(h)
+    for i in 0..std.num.min(o.len(), m.scr.ch.len()) { o[i] = m.scr.ch[i] }
+    std.hot.box_put<term.shell.Machine>(h, move m)
+}

@@ -1,0 +1,121 @@
+namespace term.disk
+// Files and folders, in a list. Each knows the folder it is in.
+
+pub const NONE: u64 = 18446744073709551615
+
+pub struct Node { pub name: str, pub up: u64, pub dir: bool, pub text: str, pub gone: bool }
+pub struct Disk { pub all: Vec<Node> }
+
+pub fn empty() -> Disk { Disk { all: [Node { name: "", up: 0, dir: true, text: "", gone: false }] } }
+pub fn child(d: Disk, dir: u64, name: str) -> u64 {
+    for i in 1..d.all.len() {
+        if !d.all[i].gone && d.all[i].up == dir && d.all[i].name == name { return i }
+    }
+    NONE
+}
+/// The file or folder at a path, or NONE.
+pub fn find(d: Disk, cwd: u64, path: str) -> u64 {
+    let at: u64 = if path.starts_with("/") { 0 } else { cwd }
+    for part in path.split("/") {
+        if part.is_empty() || part == "." { continue }
+        if part == ".." {
+            at = d.all[at].up
+        } else {
+            if !d.all[at].dir { return NONE }
+            at = child(d, at, part)
+            if at == NONE { return NONE }
+        }
+    }
+    at
+}
+/// The last part of a path.
+pub fn leaf(path: str) -> str {
+    let out: str = ""
+    for part in path.split("/") { if !part.is_empty() { out = part.clone() } }
+    out
+}
+/// The folder a new thing at this path would be in, or NONE.
+pub fn folder(d: Disk, cwd: u64, path: str) -> u64 {
+    let parts: Vec<str> = path.split("/")
+    let n: u64 = parts.len()
+    while n > 0 && parts[n - 1].is_empty() { n = n - 1 }
+    if n == 0 { return NONE }
+    let up: str = if path.starts_with("/") { "/" } else { "" }
+    for i in 0..n - 1 {
+        up.push(parts[i])
+        up.push("/")
+    }
+    let at: u64 = if up.is_empty() { cwd } else { find(d, cwd, up) }
+    if at == NONE || !d.all[at].dir { NONE } else { at }
+}
+/// Makes it, or puts new text in it. False when it cannot be there.
+pub fn write(mut d: Disk, cwd: u64, path: str, text: str, add: bool) -> bool {
+    let i: u64 = find(d, cwd, path)
+    if i != NONE {
+        if d.all[i].dir { return false }
+        let t: str = if add { d.all[i].text.clone() } else { "" }
+        t.push(text)
+        d.all[i].text = t
+        return true
+    }
+    make(mut d, cwd, path, false, text) != NONE
+}
+pub fn make(mut d: Disk, cwd: u64, path: str, dir: bool, text: str) -> u64 {
+    let name: str = leaf(path)
+    let up: u64 = folder(d, cwd, path)
+    if up == NONE || name.is_empty() || name == "." || name == ".." || d.all.len() > 2000 { return NONE }
+    d.all.push(Node { name: name, up: up, dir: dir, text: text.clone(), gone: false })
+    d.all.len() - 1
+}
+pub fn names(d: Disk, dir: u64, hidden: bool) -> Vec<str> {
+    let v: Vec<str> = []
+    for i in 1..d.all.len() {
+        if !d.all[i].gone && d.all[i].up == dir && (hidden || !d.all[i].name.starts_with(".")) { v.push(d.all[i].name.clone()) }
+    }
+    v.sort()
+    v
+}
+pub fn path_of(d: Disk, i: u64) -> str {
+    if i == 0 { return "/" }
+    let s: str = ""
+    let at: u64 = i
+    while at != 0 {
+        let t: str = "/"
+        t.push(d.all[at].name)
+        t.push(s)
+        s = t
+        at = d.all[at].up
+    }
+    s
+}
+/// Whether `i` is `top` or somewhere inside it.
+pub fn inside(d: Disk, i: u64, top: u64) -> bool {
+    let at: u64 = i
+    while at != 0 {
+        if at == top { return true }
+        at = d.all[at].up
+    }
+    top == 0
+}
+pub fn remove(mut d: Disk, i: u64) {
+    for k in 1..d.all.len() {
+        if inside(d, k, i) { d.all[k].gone = true }
+    }
+}
+pub fn factory() -> Disk {
+    let d: Disk = empty()
+    for p in ["/bin", "/dev", "/etc", "/home", "/home/guest", "/home/guest/letters", "/home/guest/.secret", "/tmp", "/usr", "/usr/games"] { make(mut d, 0, p, true, "") }
+    let put: [(str, str); 9] = [
+        ("/etc/motd", "Welcome. Nothing you type here can break anything.\n"),
+        ("/etc/hostname", "bench\n"),
+        ("/dev/null", ""),
+        ("/home/guest/readme.txt", "HELLO\n\nThis is a small toy computer. You talk to it by typing a word and\npressing Enter. Try these:\n\n  ls             show what is in this folder\n  cd letters     go into a folder, and  cd ..  to come back\n  cat todo.txt   read a file\n  snake          play a game\n  color amber    change the color of the screen\n  help           see everything else\n"),
+        ("/home/guest/todo.txt", "[x] buy blank tapes\n[x] label the blank tapes\n[ ] stop taping over the wedding\n[ ] return 'Robot Lagoon 2' (due 1987)\n[ ] find out what the red wire does\n"),
+        ("/home/guest/letters/landlord.txt", "Dear tenant,\n\nThe neighbors say their TV picks up your computer whenever you play\nsnake. Please play something with less radiation.\n"),
+        ("/home/guest/letters/mom.txt", "Hi sweetie,\n\nThe VCR is blinking 12:00 again. I put tape over it.\n\nLove, Mom\n"),
+        ("/home/guest/.secret/diary.txt", "You found the hidden folder. Files that start with a dot only show up\nwith  ls -a . Now you know more than most people.\n\nThere is also a command that help does not mention. It is a train.\n"),
+        ("/usr/games/scores.txt", "SNAKE\n  1. MOM     940\n  2. MOM     910\n  3. GUEST    30\n"),
+    ]
+    for i in 0..9u64 { write(mut d, 0, put[i].0, put[i].1, false) }
+    d
+}

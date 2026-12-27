@@ -44,19 +44,22 @@ fn fir(c: u32, f: u32, n: u32) -> f32 { var s = 0.0; for (var k = 0u; k < 64u; k
 fn firl(c: u32, f: u32, n: u32) -> f32 { var s = 0.0; for (var k = 0u; k < 128u; k++) { s += T[f * FIR + k] * rd(c, n + 32u - k); } return s; }
 fn cfir(ci: u32, cq: u32, f: u32, n: u32) -> vec2f { var s = vec2f(0); for (var k = 0u; k < 64u; k++) { let m = n + 32u - k; s += cmul(vec2f(T[f * FIR + 2u * k], T[f * FIR + 2u * k + 1u]), vec2f(rd(ci, m), rd(cq, m))); } return s; }
 
+/// Whether the phone is sending at sample n: a slot of each frame that has a burst in it.
+fn sending(n: u32) -> bool { let o = NZ + (10u + 4u) * 4u; let t = T[o + 2u] + f32(rel(n)) * T[o + 3u]; let b = i32(floor(t)) - i32(floor(T[o + 2u])) + 1; return fract(t) < 0.118 && b >= 0 && ((u32(T[o]) >> (4u + u32(b))) & 1u) == 1u; }
 /// What every nearby source adds at victim q, in volts (x), and how far a carrier is turned (y, for radio).
 fn stray(q: u32, n: u32) -> vec2f {
   let r = f32(rel(n)); var s = vec2f(0);
   for (var i = 0u; i < 10u; i++) {
     let o = NZ + (q * 10u + i) * 4u; let a = T[o + 1u]; if (a < 1e-7) { continue; }
     let t = T[o + 2u] + r * T[o + 3u]; let f = fract(t); let cyc = u32(i32(floor(t)));
-    switch (u32(T[o])) {
+    let kind = u32(T[o]);
+    switch (kind & 15u) {
       case 0u: { s += a * vec2f(cos(TAU * f), sin(TAU * f)); }                                              // a carrier
       case 1u: { let u = f / T[o + 3u] / P.fs; s.x += a * exp(-u / 9.0) * sin(u * 5.1) + 0.05 * a * sin(TAU * t * 0.5); } // triac edge, ringing in the wires
       case 2u: { let h = pcg(cyc * 7919u + i); let at = u01(h) * 0.8; let u = (f - at) / T[o + 3u] / P.fs; if (u > 0.0) { let g = gauss(h ^ 77u); s += a * g * exp(-u / (0.25 + 2.0 * u01(pcg(h)))) * vec2f(cos(u * 14.0), sin(u * 14.0)); } } // brushes
       case 3u: { let on = select(f, f - 0.37, f > 0.37); let u = on / T[o + 3u] / P.fs; s += a * exp(-u / 0.35) * vec2f(cos(u * 38.0), sin(u * 38.0)); } // switching edges
       case 4u: { let m = 0.6 + 0.4 * sin(TAU * f); if (q == 2u) { s += a * m * cis(TAU * fract(t)); } else { s.x += a * m * m * 0.6; } } // CB: rectified in a cable, a beat in the air
-      case 5u: { if (f < 0.125) { s.x += a * (0.8 + 0.2 * gauss(n * 31u).x); } }                              // GSM bursts
+      case 5u: { let b = i32(floor(t)) - i32(floor(T[o + 2u])) + 1; if (f < 0.118 && b >= 0 && ((kind >> (4u + u32(b))) & 1u) == 1u) { s.x += a * (0.8 + 0.2 * gauss(n * 31u).x); } }                              // GSM bursts
       case 6u: { s += a * max(sin(TAU * f), 0.0) * gauss(n * 17u + 5u); }                                     // magnetron, on for half of each mains cycle
       case 7u: { if (t > 0.0) { let w = t * 1e3; s += a * (exp(-w / 0.12) + 0.6 * exp(-abs(w - 40.0) / 0.5) + 0.3 * exp(-abs(w - 95.0) / 0.8)) * gauss(n * 13u + 3u) * 4.0; } } // a stroke and its returns
       case 8u: { s.x += a * (sin(TAU * f) + 0.3 * sin(3.0 * TAU * f) + 0.12 * sin(5.0 * TAU * f)); }           // mains

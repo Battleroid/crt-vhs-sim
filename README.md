@@ -16,12 +16,20 @@ node serve.mjs
 
 Open http://localhost:8787. Add `?tape=90` for a longer tape (in seconds) or `?detail=1920` for a coarser screen on a slower card.
 
+It opens with a few plain choices. **Show all the controls** brings up the whole bench, and it remembers which you prefer. Add `?all` to go straight there.
+
+![The plain controls beside an amber terminal, with a cow on its screen](docs/images/simple.jpg)
+
 ## What you can do
 
+- **Use the computer.** The terminal runs a toy Unix written in Blood. Type `help`. It has files, pipes, snake, and a cow, and `color amber` changes the phosphor. Nothing you type can touch your own computer.
+- **Call the phone.** Put it by the set and you get the old *dit-di-dit, dit-di-dit, bzzzz* in the speaker and bars on the screen, a moment before it rings. The rhythm is the GSM network's own timetable.
+
 - **Drag things.** Put a magnet on the glass, pull a plug, aim the antenna, or move the phone next to a torn cable.
-- **Adjust any part.** Click it for its settings: head gap, tape coercivity, cable length, anode voltage, and about 150 more.
-- **Swap the tube.** There are seven, from a 1965 delta-gun set to a studio monitor and a green terminal.
+- **Adjust any part.** Click it for its settings: head gap, tape coercivity, cable length, anode voltage, and about 160 more.
+- **Swap the tube.** There are seven, from a 1965 delta-gun set to a studio monitor and a terminal in green, amber, white, blue, or slow-fading green.
 - **Look inside.** Open the cases, pull everything apart, slow time down until the beam draws one line, or put a scope on the signal.
+- **Use your own video.** Show the whole picture with bars, or crop it to fill the TV, zoom in, and choose which part to keep.
 - **Feed it.** Use test patterns, your own videos, a camera or screen, or a broadcast from the antenna, in NTSC or PAL, with sound.
 
 | Key | Does | Key | Does |
@@ -31,7 +39,7 @@ Open http://localhost:8787. Add `?tape=90` for a longer tape (in seconds) or `?d
 | R | Record | H | Hide the panels |
 | O | Open the cases | 1 to 6 | Change the view |
 
-There are 24 ready-made setups. Here are six:
+There are 28 ready-made setups. Here are six:
 
 ![Six TV screens showing the same sunset](docs/images/setups.jpg)
 

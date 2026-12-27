@@ -6,8 +6,8 @@
 struct V { @builtin(position) at: vec4f, @location(0) uv: vec2f }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> V { let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return V(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2f(p.x, 1.0 - p.y)); }
 struct F { @location(0) now: vec4f, @location(1) a: vec4f, @location(2) b: vec4f }
-fn pick(r: vec3f, w: vec3f, g: vec3f) -> vec3f { if (P.phos == 1u) { return w; } if (P.phos == 2u) { return g; } return r; }
-@fragment fn age(v: V) -> F { let p = vec2u(v.at.xy); let a = textureLoad(ta, p, 0).rgb; let b = textureLoad(tb, p, 0).rgb; let ea = exp(-P.dt / (pick(vec3f(0.0009, 0.00022, 0.00016), vec3f(0.0002), vec3f(0.0006)) * P.decay)); let eb = exp(-P.dt / (pick(vec3f(0.0026, 0.007, 0.006), vec3f(0.006), vec3f(0.045)) * P.decay)); return F(vec4f(a * (1.0 - ea) + b * (1.0 - eb), 1.0), vec4f(a * ea, 1.0), vec4f(b * eb, 1.0)); }
+fn pick(r: vec3f, one: f32) -> vec3f { if (P.phos > 0u) { return vec3f(one); } return r; }
+@fragment fn age(v: V) -> F { let p = vec2u(v.at.xy); let a = textureLoad(ta, p, 0).rgb; let b = textureLoad(tb, p, 0).rgb; let ea = exp(-P.dt / (pick(vec3f(0.0009, 0.00022, 0.00016), P.tau_a) * P.decay)); let eb = exp(-P.dt / (pick(vec3f(0.0026, 0.007, 0.006), P.tau_b) * P.decay)); return F(vec4f(a * (1.0 - ea) + b * (1.0 - eb), 1.0), vec4f(a * ea, 1.0), vec4f(b * eb, 1.0)); }
 /// The eye, or a camera: light as a rate, gathered over the exposure time by the blending.
 @fragment fn gather(v: V) -> @location(0) vec4f { return vec4f(textureLoad(ta, vec2u(v.at.xy), 0).rgb * P.gain, P.see); }
 @fragment fn halve(v: V) -> @location(0) vec4f { let e = 0.75 / vec2f(textureDimensions(ta)); return (textureSampleLevel(ta, smp, v.uv + e, 0.0) + textureSampleLevel(ta, smp, v.uv - e, 0.0) + textureSampleLevel(ta, smp, v.uv + e * vec2f(1.0, -1.0), 0.0) + textureSampleLevel(ta, smp, v.uv + e * vec2f(-1.0, 1.0), 0.0)) * 0.25; }
@@ -22,7 +22,7 @@ fn pick(r: vec3f, w: vec3f, g: vec3f) -> vec3f { if (P.phos == 1u) { return w; }
 @group(0) @binding(4) var tc: texture_2d<f32>;
 @fragment fn wear(v: V) -> @location(0) vec4f { return textureSampleLevel(ta, smp, v.uv, 0.0) + vec4f(textureSampleLevel(tb, smp, v.uv, 0.0).rgb * P.dt * P.burn * 2e-9, 0.0); }
 fn seen(c: vec3f) -> vec3f { // the phosphors' own colors, in linear sRGB
-  if (P.phos == 1u) { return c.g * vec3f(0.82, 0.98, 1.25); } if (P.phos == 2u) { return c.g * vec3f(0.12, 1.15, 0.28); }
+  if (P.phos > 0u) { return c.g * vec3f(P.seen_r, P.seen_g, P.seen_b); }
   return mat3x3f(0.9395, 0.0178, -0.0016, 0.0502, 0.9658, -0.0044, 0.0103, 0.0164, 1.006) * c;
 }
 fn film(c: vec3f) -> vec3f { let x = max(c, vec3f(0)); let k = max(x.r, max(x.g, x.b)); let m = k / (1.0 + max(k - 0.75, 0.0)); let y = x * (m / max(k, 1e-5)); return select(1.055 * pow(y, vec3f(1.0 / 2.4)) - 0.055, y * 12.92, y < vec3f(0.0031308)); }

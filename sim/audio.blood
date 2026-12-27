@@ -35,7 +35,7 @@ pub struct Ear {
     pub pos: f64, pub err: f64, wpos: f64, sp: f64, rng: u64, stale: bool, loss: f64
     l: Fm, r: Fm, air: Fm
     field: f64, head: u64, jump: f64, dc: f64, rec_lp: f64
-    whine: f64, hum: f64, drum: f64, cap: f64, drill: f64, gsm: f64, dim: f64
+    whine: f64, hum: f64, drum: f64, cap: f64, drill: f64, gsm: f64, burst: f64, dim: f64
     n1: f64, n2: f64, n3: f64, click: f64, click_ph: f64, click_hz: f64, was_mode: f64, was_scan: f64, was_load: f64, was_power: f64, moving: f64
     hp1: f64, hp2: f64, lo1: f64, lo2: f64, lvl: f64, clock: f64
 }
@@ -47,7 +47,7 @@ pub fn open(sr: f64, tracks: u64) -> Ear {
         pos: 0.0, err: 0.0, wpos: 0.0, sp: 0.0, rng: 88172645463325252, stale: true, loss: 1.0
         l: fm(88172645463325252), r: fm(1234567891011121), air: fm(9876543210123457)
         field: 0.0, head: 0, jump: 0.0, dc: 0.0, rec_lp: 0.0
-        whine: 0.0, hum: 0.0, drum: 0.0, cap: 0.0, drill: 0.0, gsm: 0.0, dim: 0.0
+        whine: 0.0, hum: 0.0, drum: 0.0, cap: 0.0, drill: 0.0, gsm: 0.0, burst: 0.0, dim: 0.0
         n1: 0.0, n2: 0.0, n3: 0.0, click: 0.0, click_ph: 0.0, click_hz: 300.0, was_mode: 0.0, was_scan: 0.0, was_load: 0.0, was_power: 1.0, moving: 0.0
         hp1: 0.0, hp2: 0.0, lo1: 0.0, lo2: 0.0, lvl: 0.0, clock: 0.0
     }
@@ -154,8 +154,7 @@ fn clamp1(x: f64) -> f64 { std.num.clamp(x, -1.2, 1.2) }
 
 /// What a source does to a wire at a place, in volts of sound: the bursts, the pulses, the brushes.
 fn pickup(mut e: Ear, shield: f64) -> f64 {
-    let g: f64 = if e.gsm < 0.125 { 1.0 } else { 0.0 } // a time slot of eight, 217 times a second
-    let s: f64 = e.near[2] * (g - 0.125) * 0.5
+    let s: f64 = e.near[2] * e.burst * 0.5
     let p: f64 = wrap(e.dim)
     s += e.near[0] * (if p < 0.03 { 1.0 - p / 0.03 } else { 0.0 }) * 0.6
     s += e.near[1] * noise(mut e) * std.f64.abs(std.f64.sin(e.drill * TAU)) * 0.25
@@ -250,7 +249,12 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
         if e.field >= 1.0 { e.field -= 1.0; e.head = 1 - e.head; sw = true; e.jump = rand(mut e) }
         e.hum = wrap(e.hum + 60.0 * dt)
         e.dim = wrap(e.dim + 120.0 * dt)
-        e.gsm = wrap(e.gsm + 216.7 * dt)
+        if e.near[2] > 0.0 {
+            e.gsm += sim.noise.FRAME * dt
+            if e.gsm >= 4096.0 { e.gsm -= 4096.0 }
+            let fr: f64 = std.f64.floor(e.gsm)
+            e.burst = if e.gsm - fr < 0.118 && sim.noise.sends(e.v[sim.p.GSM_DOES], fr.to_i64()) { 1.0 } else { 0.0 }
+        } else { e.burst = 0.0; e.gsm = 0.0 }
         e.whine = wrap(e.whine + 15734.26 * dt)
         let at: f64 = e.pos * per
         let dl: f64 = mono
@@ -323,7 +327,8 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
         tv += e.v[sim.p.B_RIPPLE] / 120.0 * std.f64.sin(e.dim * TAU) * 0.6
         // Amplifier, then a small cone in a plastic box: nothing below 130 Hz, little above 9 kHz.
         let vol: f64 = e.v[sim.p.A_VOLUME]
-        let a: f64 = std.f64.tanh(tv * vol * vol * 2.4) * power
+        // A phone near the set gets into the amplifier past the volume control.
+        let a: f64 = std.f64.tanh(tv * vol * vol * 2.4 + e.near[6] * e.burst) * power
         e.hp1 += (a - e.hp1) * (1.0 - std.f64.exp(-TAU * 130.0 * dt))
         let h1: f64 = a - e.hp1
         e.hp2 += (h1 - e.hp2) * (1.0 - std.f64.exp(-TAU * 90.0 * dt))
@@ -355,6 +360,12 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
         if e.v[sim.p.I_DRILL] > 0.0 { m += e.v[sim.p.I_DRILL] * 0.01 * ((e.drill - 0.5) * 0.12 + 0.08 * std.f64.sin(e.drill * TAU * 6.0) + 0.06 * e.n2) }
         if e.v[sim.p.I_DIMMER] > 1.0 && e.v[sim.p.I_DIMMER] < 99.0 { m += (if e.dim < 0.04 { 1.0 } else { 0.0 }) * 0.012 * std.f64.sin(3.14159 * e.v[sim.p.I_DIMMER] * 0.01) }
         if e.v[sim.p.I_MW] > 0.0 { m += (std.f64.sin(e.hum * TAU * 2.0) + 0.4 * std.f64.sin(e.hum * TAU * 6.0) + e.n1 * 2.0) * 0.03 }
+        // The phone itself rings, a moment after the set has already told on it.
+        if e.near[2] > 0.0 && e.v[sim.p.GSM_DOES] == 1.0 && e.gsm > (sim.noise.SETUP + 260).to_f64() && e.gsm < sim.noise.RINGS.to_f64() {
+            let rt: f64 = (e.gsm - (sim.noise.SETUP + 260).to_f64()) / sim.noise.FRAME
+            let bar: f64 = rt - 3.0 * std.f64.floor(rt / 3.0)
+            if bar < 1.2 { m += std.f64.sin(TAU * wrap(rt * (if wrap(rt * 11.0) < 0.5 { 1480.0 } else { 1865.0 }))) * 0.05 * (if wrap(rt * 11.0) < 0.42 || wrap(rt * 11.0) > 0.5 && wrap(rt * 11.0) < 0.92 { 1.0 } else { 0.0 }) }
+        }
         e.click *= 1.0 - 60.0 * dt
         e.click_ph = wrap(e.click_ph + e.click_hz * dt)
         m += e.click * e.click * (std.f64.sin(e.click_ph * TAU) + e.n2 * 1.5) * 0.35

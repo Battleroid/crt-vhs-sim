@@ -89,11 +89,13 @@ namespace sim.api
 /// All the parameters, what the page says, the lines' beam, and how near each source is.
 @export("cv_ear_tell") pub fn cv_ear_tell(h: u64, v: [f64], st: [f64], lum: [f32], near: [f64]) {
     let e: sim.audio.Ear = std.hot.box_take<sim.audio.Ear>(h)
+    let new: bool = e.near[2] == 0.0 || e.v[sim.p.GSM_DOES] != v[sim.p.GSM_DOES]
     let turned: bool = e.st[sim.audio.KIND] != st[sim.audio.KIND]
     for i in 0..sim.p.COUNT { if e.v[i] != v[i] { e.v[i] = v[i]; turned = true } }
     for i in 0..sim.audio.SAYS { e.st[i] = st[i] }
     for i in 0..sim.audio.LINES { e.lum[i] = lum[i] }
     for i in 0..e.near.len() { e.near[i] = near[i] }
+    if new || (st[sim.audio.SLOW] == 1.0 && std.f64.abs(e.gsm - near[5]) > 40.0 && std.f64.abs(e.gsm - near[5]) < 4000.0) { e.gsm = near[5] }
     sim.audio.place(mut e, st[sim.audio.X])
     if turned { sim.audio.told(mut e) }
     std.hot.box_put<sim.audio.Ear>(h, move e)
@@ -111,6 +113,9 @@ namespace sim.api
 /// How strong each source reaches the sound's wires: dimmer, drill, phone, CB, oven.
 @export("cv_near") pub fn cv_near(h: u64, mut o: [f64]) {
     let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    // The phone's place in its pattern, so that the sound's bursts are the picture's.
+    o[5] = w.air.ph[4]
+    o[6] = sim.noise.at_set(w.v, w.things)
     let is: [u64; 5] = [0, 1, 4, 3, 5]
     for i in 0..5u64 {
         let k: sim.noise.Kind = sim.noise.kind(is[i])

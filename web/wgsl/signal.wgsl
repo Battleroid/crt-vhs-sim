@@ -281,20 +281,22 @@ fn ana(m: u32) -> vec2f { var z = vec2f(0); for (var k = 0u; k < 64u; k++) { z +
   let g = select(0.0, P.color * min(0.1429 / max(am, 0.004), 6.0) / (lv * (1.0 - su)), on); u *= g; v *= g; if (P.mask == 3u) { u = 0.0; v = 0.0; }
   wr(BR, n, y + v / 0.877); wr(BB, n, y + u / 0.492); wr(BG, n, y - 0.3946 * u - 0.5806 * v);
 }
+/// The picture amplifier needs a line whole, colors and all, and those run up to three lines behind the sync: so do the cathodes.
+const BACK = 3u;
 @compute @workgroup_size(8) fn cathode(@builtin(global_invocation_id) id: vec3u) {
   // Each gun's cathode follows its amplifier, no faster than that can slew; the current is a triode's, up to what the cathode can give.
-  let h = LS; if (id.x >= bitcast<u32>(L[h + 11u])) { return; } let ln = bitcast<u32>(L[h + 10u]) + id.x; let o = h + LH + (ln & 1023u) * 16u; let a = bitcast<u32>(L[o]); let k = u32(L[o + 1u] + L[o + 2u]); let abl = select(1.0, L[h + 20u], L[h + 20u] > 0.0);
+  let h = LS; if (id.x >= bitcast<u32>(L[h + 11u])) { return; } let ln = bitcast<u32>(L[h + 10u]) + id.x - BACK; let o = h + LH + (ln & 1023u) * 16u; let a = bitcast<u32>(L[o]); let k = u32(L[o + 1u] + L[o + 2u]); let abl = select(1.0, L[h + 20u], L[h + 20u] > 0.0);
   var v = vec3f(0); var sum = 0.0; let per = L[o + 2u]; let vp = L[o + 3u]; let vr = L[o + 4u]; let mx = max(vec3f(P.mr, P.mg, P.mb), vec3f(1e-6)); let kk = vec3f(P.kr, P.kg, P.kb); let lim = P.slew / P.vamp;
   for (var i = 0u; i < k; i++) {
     let n = a + i; let ph = (f32(i) - L[o + 1u]) / per; var w = vec3f(rd(BR, n), rd(BG, n), rd(BB, n)) * P.contrast * abl + P.bright * 0.5; let vv = select(vp + ph, ph - vr, ph >= vr);
-    let blank = P.power > 0.5 && (ph < 0.135 || ph > 0.985 || vv < 13.0); if (blank) { w = vec3f(-1.0); } if (P.power < 0.5) { w = vec3f(0.0); }
+    let blank = P.power > 0.5 && (ph < 0.135 || ph > 0.985 || vv < 13.0); if (blank) { w = vec3f(-1.0); } /* a phone beside the set gets into this amplifier, behind the black level clamp */ if (P.phone > 0.0 && !blank && sending(n)) { w += vec3f(P.phone * 2.5); } if (P.power < 0.5) { w = vec3f(0.0); }
     v += clamp(w - v, vec3f(-lim), vec3f(lim)); let dr = max(v + P.cut / P.vamp, vec3f(0)); var c = kk * pow(dr, vec3f(2.4)); c = c / pow(1.0 + pow(c / mx, vec3f(3.0)), vec3f(0.3333)); if (P.gas > 0.0) { c *= 1.0 - P.gas * 0.8 * u01(pcg(n >> 4u)); }
     if (P.mask == 3u) { c = vec3f(0.0, c.g, 0.0); } wr(IR, n, c.r); wr(IG, n, c.g); wr(IB, n, c.b); sum += c.r + c.g + c.b;
   }
   L[o + 13u] = sum / f32(max(k, 1u));
 }
 @compute @workgroup_size(1) fn supply() { // the anode's charge, line by line, and the slow hand of the beam limiter
-  let h = LS; let first = bitcast<u32>(L[h + 10u]); let k = min(bitcast<u32>(L[h + 11u]), 420u); var kv = L[h + 21u]; if (P.block < 2u) { kv = P.hv_nom; } var av = L[h + 22u]; var ab = L[h + 20u]; if (ab <= 0.0) { ab = 1.0; } let dt = f32(P.line_n) / P.fs * 1e-3;
+  let h = LS; let first = bitcast<u32>(L[h + 10u]) - BACK; let k = min(bitcast<u32>(L[h + 11u]), 420u); var kv = L[h + 21u]; if (P.block < 2u) { kv = P.hv_nom; } var av = L[h + 22u]; var ab = L[h + 20u]; if (ab <= 0.0) { ab = 1.0; } let dt = f32(P.line_n) / P.fs * 1e-3;
   for (var i = 0u; i < k; i++) { let o = h + LH + ((first + i) & 1023u) * 16u; let ma = L[o + 13u]; let rip = 1.0 - P.ripple * (0.5 + 0.5 * sin(TAU * fract(f32(first + i) * 120.0 * dt * 1e-3))); let inn = max(P.hv_set * rip - kv, 0.0) / max(P.hv_r, 0.02);
     kv = max(kv + (inn - ma - kv / 500.0) * dt / P.hv_c, 0.0); av += (ma - av) * 0.004; let want = select(1.0, P.abl / max(av, 1e-3), av > P.abl); ab += clamp(want * ab - ab, -0.2, 0.2) * 0.004 + (1.0 - ab) * 0.0004; ab = clamp(ab, 0.15, 1.0); L[o + 14u] = kv; L[o + 15u] = rip; }
   L[h + 20u] = ab; L[h + 21u] = kv; L[h + 22u] = av;

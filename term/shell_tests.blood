@@ -1,0 +1,62 @@
+namespace term.shell
+fn settle(mut m: Machine) { for i in 0..400u64 { step(mut m, 0.05, 1766793600.0) } }
+fn enter(mut m: Machine, t: str) {
+    for i in 0..t.len() { key(mut m, t.byte(i).to_u64()) }
+    key(mut m, 13)
+    settle(mut m)
+}
+fn shows(m: Machine, t: str) -> bool {
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    for i in 0..m.scr.ch.len() { b.push_byte(m.scr.ch[i]) }
+    let s: str = b.to_str() catch { std.Malformed {} => "" }
+    s.contains(t)
+}
+test "it starts and waits for a line" {
+    let m: Machine = start(1)
+    settle(mut m)
+    assert shows(m, "guest@bench:~$")
+}
+test "files are made, read, piped and removed" {
+    let m: Machine = start(1)
+    settle(mut m)
+    enter(mut m, "echo one two > a.txt; echo three >> a.txt; cat a.txt | wc")
+    assert shows(m, "2 lines, 3 words, 14 letters")
+    enter(mut m, "mkdir box; mv a.txt box; cd box; ls")
+    assert shows(m, "~/box$")
+    enter(mut m, "clear")
+    enter(mut m, "cat a.txt | grep three")
+    assert shows(m, "three")
+    enter(mut m, "cd ..; rm -r box; clear")
+    enter(mut m, "ls")
+    assert !shows(m, "box/")
+}
+test "nothing typed can remove the floor it stands on" {
+    let m: Machine = start(1)
+    settle(mut m)
+    for t in ["rm -rf /", "rm -r ~", "rm -r .", "cd ..; rm -r guest", "mv /home /home/guest", "cat", "> ", "| | ;", "cp", "''", "cd ../../../..; ls"] { enter(mut m, t) }
+    assert term.disk.find(m.disk, 0, "/home/guest/readme.txt") != 18446744073709551615
+}
+test "every command answers, and games give the screen back" {
+    let m: Machine = start(3)
+    settle(mut m)
+    for t in term.commands.known() {
+        enter(mut m, t.clone())
+        enter(mut m, "")
+        if m.mode != 0 {
+            key(mut m, 3)
+            settle(mut m)
+        }
+        assert m.mode == 0
+    }
+    assert term.commands.civil(1766793600.0) == (2025, 12, 27, 6)
+}
+test "tab finishes a name and the up arrow brings a line back" {
+    let m: Machine = start(1)
+    settle(mut m)
+    for k in [99u64, 97, 116, 32, 116, 9, 13] { key(mut m, k) }
+    settle(mut m)
+    assert shows(m, "buy blank tapes")
+    key(mut m, 128)
+    settle(mut m)
+    assert m.line == "cat todo.txt"
+}

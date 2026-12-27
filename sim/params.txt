@@ -137,6 +137,7 @@ yoke_rot|yoke|Yoke rotation|deg|-15|15|0
 yoke_z|yoke|Yoke position|mm|-12|12|0
 # tube
 tube|tube|Tube||0|6|0|Slot mask 20 in,Aperture grille 20 in,Studio monitor 14 in,Delta gun 1965,Portable 9 in,White P4 monochrome,Green P31 terminal
+phosphor|tube|Phosphor (tubes of one color)||0|5|0|The one it came with,White P4,Green P31,Amber P3,Blue P11,Slow green P39
 pitch|mask|Mask pitch|mm|0.15|1.2|0.62
 mask_open|mask|Mask aperture|%|5|60|21
 mask_temp_k|mask|Mask expansion|ppm/K|0|20|12
@@ -152,6 +153,7 @@ i_drill|interference|Drill speed|%|0|100|0
 i_smps|interference|Switching supply|W|0|300|0
 i_cb|interference|CB transmitter|W|0|50|0
 i_gsm|interference|GSM phone|W|0|2|0
+gsm_does|interference|Phone is||0|2|1|Checking in with its tower,Getting a call,In a call
 i_mw|interference|Microwave oven leak|mW/cm2|0|50|0
 i_storm|interference|Lightning rate|1/min|0|600|0
 i_tv2|interference|Second TV oscillator|%|0|100|0

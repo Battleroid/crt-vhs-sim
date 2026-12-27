@@ -1,5 +1,5 @@
 // The bench. One unit of light is 100 cd/m2, so the room, the lamp and the picture are in proportion.
-struct Cam { vp: mat4x4f, sun: mat4x4f, eye: vec4f, tv: vec4f, size: vec4f, lamp: vec4f, lampd: vec4f, opt: vec4f } // size: screen w, h, face radius, gain; opt: room, exposure, glass, mono/phos
+struct Cam { vp: mat4x4f, sun: mat4x4f, eye: vec4f, tv: vec4f, size: vec4f, lamp: vec4f, lampd: vec4f, opt: vec4f, phos: vec4f } // size: screen w, h, face radius, gain; opt: room, exposure, glass, mono/phos
 struct Part { m: mat4x4f, col: vec4f, mat: vec4f, em: vec4f } // mat: metal, rough, coat, picked
 @group(0) @binding(0) var<uniform> C: Cam;
 @group(0) @binding(1) var<storage, read> Q: array<Part>;
@@ -12,7 +12,7 @@ struct Part { m: mat4x4f, col: vec4f, mat: vec4f, em: vec4f } // mat: metal, rou
 struct V { @builtin(position) at: vec4f, @location(0) p: vec3f, @location(1) n: vec3f, @location(2) @interpolate(flat) id: u32 }
 @vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @builtin(instance_index) i: u32) -> V { let w = Q[i].m * vec4f(p, 1.0); return V(C.vp * w, w.xyz, (Q[i].m * vec4f(n, 0.0)).xyz, i); }
 @vertex fn vshadow(@location(0) p: vec3f, @builtin(instance_index) i: u32) -> @builtin(position) vec4f { return C.sun * Q[i].m * vec4f(p, 1.0); }
-fn seen(c: vec3f) -> vec3f { if (C.opt.w > 1.5) { return c.g * vec3f(0.12, 1.15, 0.28); } if (C.opt.w > 0.5) { return c.g * vec3f(0.82, 0.98, 1.25); } return mat3x3f(0.9395, 0.0178, -0.0016, 0.0502, 0.9658, -0.0044, 0.0103, 0.0164, 1.006) * c; }
+fn seen(c: vec3f) -> vec3f { if (C.opt.w > 0.5) { return c.g * C.phos.rgb; } return mat3x3f(0.9395, 0.0178, -0.0016, 0.0502, 0.9658, -0.0044, 0.0103, 0.0164, 1.006) * c; }
 fn ggx(n: vec3f, v: vec3f, l: vec3f, r: f32, f0: vec3f) -> vec3f { let h = normalize(v + l); let a = r * r; let nh = max(dot(n, h), 0.0); let d = nh * nh * (a * a - 1.0) + 1.0; let nl = max(dot(n, l), 0.0); let nv = max(dot(n, v), 0.02); let k = a * 0.5 + 0.01; return (f0 + (1.0 - f0) * pow(1.0 - max(dot(v, h), 0.0), 5.0)) * (a * a / (3.14159 * d * d) / (4.0 * (nl * (1.0 - k) + k) * (nv * (1.0 - k) + k)) * nl); }
 fn room(d: vec3f) -> vec3f { // a dim workshop: a ceiling panel, a window's glow on the left, a dark floor
   let e = C.opt.x / 314.0; let up = smoothstep(-0.3, 1.0, d.y); var c = mix(vec3f(0.10, 0.085, 0.075), vec3f(0.55, 0.58, 0.62), up); let p = d.xz / max(d.y, 0.02); if (d.y > 0.05) { c += vec3f(5.0, 4.8, 4.4) * smoothstep(1.1, 0.9, max(abs(p.x + 0.4), abs(p.y - 0.8) * 1.8)); } c += vec3f(1.0, 1.3, 1.8) * smoothstep(0.16, 0.1, abs(d.y - 0.25)) * smoothstep(0.7, 0.8, -d.x) * smoothstep(0.35, 0.25, abs(d.z - 0.2)); return c * e;

@@ -1,1 +1,1 @@
-Workspace { members: ["sim"] }
+Workspace { members: ["sim", "term"] }

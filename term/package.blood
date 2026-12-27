@@ -1,0 +1,5 @@
+Package {
+    name: "term"
+    deps: []
+    ffi: Ffi { symbols: ["tm_*"] }
+}

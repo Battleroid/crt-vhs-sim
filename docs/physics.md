@@ -30,6 +30,8 @@ Nothing on the screen is drawn as an effect. Snow, tracking bars, dot crawl, fla
 | Spacing loss | 54.6 d/λ dB (Wallace) | [US 7,852,581](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/7852581) |
 | Gap loss | sin(kg/2)/(kg/2) (Karlqvist) | [NPTEL lecture](https://archive.nptel.ac.in/content/storage2/courses/115103038/module3/lec19/1.html), which notes that the real first null comes slightly earlier |
 | SP tape speed | 33.35 mm/s | [SMPTE 32](https://pub.smpte.org/doc/st32/19980923-pub/st0032-1998_stable2004.pdf) |
+| Phone bursts | One slot of eight in each 4.615 ms frame. Signaling: frames 15 to 18 of every 51, and 47 to 50 of every second 51. Speech: 25 frames of 26 | [GSM 05.02](https://www.etsi.org/deliver/etsi_gts/05/0502/05.01.00_60/gsmts_0502v050100p.pdf), clause 7 |
+| One-color phosphors | P3 peaks at 602 nm and lasts about 13 ms. P11 peaks at 460 nm and lasts under 1 ms. P39 peaks at 525 nm and lasts long | [Phosphor table](https://en.wikipedia.org/wiki/Phosphor#Standard_phosphor_types). Their exact screen colors, brightness, and P39's 0.13 s tail are estimates |
 | Red and green phosphor decay to 10% | about 850 µs and 35 µs | [AST phosphor table](https://www-group.slac.stanford.edu/tf/nlcta/PEP-LER/AST%20-%20Phosphors.htm). Published tables disagree, so take these as approximate |
 
 Not confirmed by a source I could read, and set from general knowledge: track pitch (58, 29, and 19.3 µm), the 6 degree azimuth, coating coercivity and thickness, gun and yoke geometry, how much of the mask's warming its springs take up (nine tenths), slow phosphor tails, sync timings, the levels of each interference source, and the Hi-Fi details. The sound model works at baseband, so the Hi-Fi carriers' own frequencies never enter it.
@@ -42,14 +44,15 @@ Run these from the project folder. Each prints what it expected and what it got.
 |---|---|
 | `node tests/measure.mjs` | Color bars within 0.4% with no deck. SP luma flat past 1 MHz and gone by 3.6. Noise 38.8 dB down in SP and 30.3 in EP. Spacing loss at 0.1 and 0.3 µm within 0.6 dB of Wallace |
 | `node tests/causes.mjs` | Takes causes away and checks that their effects go |
-| `node tests/ear.mjs` | Bias, hiss, treble loss in EP, Hi-Fi off its track, phone buzz |
+| `node tests/ear.mjs` | Bias, hiss, treble loss in EP, Hi-Fi off its track, phone buzz and the rhythm of an incoming call |
 | `node tests/params.mjs` | Every adjustment reaches the simulation (sound has its own checks) |
 | `node tests/hands.mjs` | Knobs, plugs, magnets, sound, video files, saving, eject |
+| `node tests/easy.mjs` | The plain controls, typing on the toy computer, phosphor colors and fading, bars from a call |
 | `node tests/rope.mjs` | Cables come to rest and stay there |
 | `node tests/look_all.mjs` | Every setup's look can be exported |
 | `node tests/look_compare.mjs "setup" out.png` | A picture on the simulated screen beside the same one through its exported look |
 | `node tests/examples.mjs` | Exports the example looks again and runs the C++, Godot, and Blood examples. Set `GODOT` to Godot's program |
-| `node make.mjs test` | Cable, servo, and hysteresis equations |
+| `node make.mjs test` | Cable, servo, and hysteresis equations, phone timing, the toy computer |
 
 ## Limits
 
@@ -59,6 +62,6 @@ Run these from the project folder. Each prints what it expected and what it got.
 - **Hysteresis** on tape is scalar, along the head's travel. It is not micromagnetic.
 - **Yoke fields** are fitted multipoles, not a finite-element solution. The fit leaves about 0.1 mm of misconvergence on in-line tubes and 0.9 mm on the delta gun.
 - **Circuits** are solved as blocks, not transistors.
-- **Interference sources** have realistic waveforms and distance laws, but their strengths are estimates.
+- **Interference sources** have realistic waveforms and distance laws, but their strengths are estimates. How a phone gets into a TV’s own amplifiers is one square-law gain, chosen to sound right.
 - **Hi-Fi tracking** uses the video head's position, and clogging a video head also dulls Hi-Fi. Real decks have separate audio heads.
 - **Opened TV.** Lifting a case off changes the view, not the shielding.

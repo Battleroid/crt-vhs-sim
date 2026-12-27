@@ -49,7 +49,8 @@ pub struct Sim {
     mask_mag: f32, shield: f32, ex: f32, ey: f32, ez: f32, q4x: f32, q4y: f32, q6: f32,
     d2x: f32, d2y: f32, yrot: f32, yz: f32, focus: f32, gauss: f32, gauss_ph: f32, dt: f32,
     decay: f32, glass_t: f32, glass_tr: f32, burn: f32, room: f32, exposure: f32, beam_a: u32, beam_n: u32,
-    peak: f32, see: f32, nom: u32, res_w: u32, res_h: u32, comb_d: u32, rnd: u32, gain: f32
+    peak: f32, see: f32, nom: u32, res_w: u32, res_h: u32, comb_d: u32, rnd: u32, gain: f32,
+    seen_r: f32, seen_g: f32, seen_b: f32, wt_a: f32, tau_a: f32, wt_b: f32, tau_b: f32, phone: f32
 }
 
 pub struct World {
@@ -322,6 +323,8 @@ fn common(v: [f64], set: sim.tube.Set, things: [sim.noise.Thing]) -> Sim {
     let whr: [f64; 7] = [1.15, 1.16, 1.17, 1.07, 1.13, 1.0, 1.0]
     let whg: [f64; 7] = [0.875, 0.85, 0.82, 0.935, 0.88, 1.0, 1.0]
     let whb: [f64; 7] = [1.03, 1.05, 1.09, 1.08, 1.07, 1.0, 1.0]
+    let phos: f64 = if t.phos > 0.0 && v[sim.p.PHOSPHOR] > 0.5 { v[sim.p.PHOSPHOR] } else { t.phos }
+    let ph: [f64; 7] = sim.tube.PHOSPHORS[if phos > 0.5 { phos.to_u64() - 1 } else { 0 }]
     let wh_r: f64 = whr[k]
     let wh_g: f64 = whg[k]
     let wh_b: f64 = whb[k]
@@ -340,10 +343,11 @@ fn common(v: [f64], set: sim.tube.Set, things: [sim.noise.Thing]) -> Sim {
         pin: f(v[sim.p.PINCUSH] + t.pin), hdrive: f(v[sim.p.HDRIVE]), vdrive: f(v[sim.p.VDRIVE]), scan_on: f(set.scan), hv_nom: f(t.hv), ripple: f(v[sim.p.B_RIPPLE] / 120.0), power: f(v[sim.p.POWER]), gas: f(v[sim.p.GUN_NOISE] * 0.01),
         kr: f(t.peak * v[sim.p.EMISSION_R] * 0.01 * wh_r), kg: f(t.peak * v[sim.p.EMISSION_G] * 0.01 * wh_g), kb: f(t.peak * v[sim.p.EMISSION_B] * 0.01 * wh_b), mr: f(em * v[sim.p.EMISSION_R] * 0.01 * wh_r), mg: f(em * v[sim.p.EMISSION_G] * 0.01 * wh_g), mb: f(em * v[sim.p.EMISSION_B] * 0.01 * wh_b), cut: f((v[sim.p.G2] - 450.0) / 3.0), vamp: 100.0,
         w: f(t.w), h: f(t.h), rx: f(t.rx), ry: f(t.ry), reach: f(t.throw), sep: f(t.sep), delta: f(t.delta), mask: t.mask.to_u32(),
-        pitch: f(v[sim.p.PITCH] * 0.001), open: f(v[sim.p.MASK_OPEN] * 0.01), spot: f(t.spot), blow: f(t.blow), phos: t.phos.to_u32(), ah: 0.0, av: 0.0, dome: f(v[sim.p.MASK_TEMP_K] * 1e-6),
+        pitch: f(v[sim.p.PITCH] * 0.001), open: f(v[sim.p.MASK_OPEN] * 0.01), spot: f(t.spot), blow: f(t.blow), phos: phos.to_u32(), ah: 0.0, av: 0.0, dome: f(v[sim.p.MASK_TEMP_K] * 1e-6),
         mask_mag: f(v[sim.p.MASK_MAG] * 1e-4), shield: f(1.0 / v[sim.p.SHIELD_MAG]), ex: f(earth * 0.4 * std.f64.sin(ea)), ey: f(-earth * 0.9), ez: f(earth * 0.4 * std.f64.cos(ea)), q4x: f(v[sim.p.CONV_4] * std.f64.cos(four)), q4y: f(v[sim.p.CONV_4] * std.f64.sin(four)), q6: f(v[sim.p.CONV_6]),
         d2x: f(v[sim.p.CONV_2] * std.f64.cos(two)), d2y: f(v[sim.p.CONV_2] * std.f64.sin(two)), yrot: f(v[sim.p.YOKE_ROT] * deg), yz: f(v[sim.p.YOKE_Z] * 0.001), focus: f(v[sim.p.FOCUS]), gauss: f(set.gauss * v[sim.p.DEGAUSS]), gauss_ph: f(set.gauss_ph), dt: 0.0167,
         decay: f(v[sim.p.DECAY]), glass_t: f(v[sim.p.GLASS_T] * 0.001), glass_tr: f(v[sim.p.GLASS_TR] * 0.01), burn: f(v[sim.p.BURN]), room: f(v[sim.p.ROOM]), exposure: f(std.f64.pow(2.0, v[sim.p.EXPOSURE])), beam_a: 0, beam_n: 0,
-        peak: f(t.peak), see: 1.0, nom: 0, res_w: 3840, res_h: 2880, comb_d: 910, rnd: 0, gain: 1.0
+        peak: f(t.peak), see: 1.0, nom: 0, res_w: 3840, res_h: 2880, comb_d: 910, rnd: 0, gain: 1.0,
+        seen_r: f(ph[0]), seen_g: f(ph[1]), seen_b: f(ph[2]), wt_a: f(ph[3]), tau_a: f(ph[4]), wt_b: f(ph[5]), tau_b: f(ph[6]), phone: f(sim.noise.at_set(v, things))
     }
 }

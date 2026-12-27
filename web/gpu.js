@@ -68,10 +68,10 @@ class Gpu {
     if (rec) { sync(2, 'i', 15); put('recsplit', ['i', 'k2'], 34, ['rs']); put('recfm', ['rs'], 34, ['fi']); put('fmsum', ['fi'], 1100, ['fp'], {}); list.push({ ...list.at(-1), e: 'fmcarry' }); put('current', ['fp', 'rs'], 1, ['cu'], {}, true); put('magnetize', ['cu'], 9, ['mg'], {}, true); put('lay', ['mg'], 25, ['tp'], { a: 0, b: 1 + this.sim.v[this.sim.at.rec_speed] + (S[9] ? 4 : 0) }, true); list.push({ ...list.at(-1), a: 1 }); }
     if (play) { put('pickup', [], 0, ['pk'], {}, true); lag.pk = 0; put('headout', ['pk'], 17, ['pb'], {}, true); put('demod', ['pb'], 18, ['df']); put('envref', ['df'], 0, ['er']); put('dropout', ['df'], 9, ['yd']); put('lumaout', ['yd'], 34, ['yv']); put('under2base', ['pb'], 34, ['ci']); lag.yv = Math.max(lag.yv, lag.ci); sync(0, 'yv', 39); color(0, 40, 1); put('deckout', ['ln0', 'ci', 'yv'], 0, ['o']); }
     else put('copy2', ['i'], 0, ['o'], { a: 42, b: 15 });
-    const sv = link === 1 && !tvTuner; if (link === 2) radio(1, 'o', 42);
+    /* a stopped deck hands on the composite signal it is given, so there the color is still in with the brightness; a tube of one color has none to find */ const sv = link === 1 && !tvTuner && (play || this.mono); if (link === 2) radio(1, 'o', 42);
     if (tvTuner && link === 3) put('tuned', ['v0'], 0, ['t'], { a: 44, b: 9 }); else if (tvTuner && link === 2) put('tuned', ['v1'], 0, ['t'], { a: 44, b: 14 }); else put('wire', ['o'], 34, ['t'], { a: 44, b: 42, c: 8, d: 1, e: link === 1 ? 0 : 1 });
     sync(1, 't', 44); color(1, sv ? 45 : 44, 0); put('split', ['t'], 34 + (S[66] === 2 ? S[149] : 0), ['y'], { a: sv ? 1 : 0 }); put('matrix', ['y', 'ln1'], 34, ['rgb']);
-    const lm = list.findLast((x) => x.e === 'linemap' && x.a === 1); lag.rgb = Math.max(lag.rgb, 0); list.push({ ...lm, e: 'cathode' }, { ...lm, e: 'supply', lines: false }); this.need = lag.rgb - lag.k1; this.endLag = lag.ln1 + 34; this.lags = lag; return list;
+    const lm = list.findLast((x) => x.e === 'linemap' && x.a === 1); lag.rgb = Math.max(lag.rgb, 0); list.push({ ...lm, e: 'cathode' }, { ...lm, e: 'supply', lines: false }); /* the cathodes: three lines behind the sync, on lines that may begin two before its end */ this.endLag = lag.ln1 + 34 + 3 * Ln; this.lags = lag; return list;
   }
   block() {
     const { x, sp, tp } = this.sim, d = this.device; x.cv_block(this.h, sp, 1, tp, TLEN); this.up(); const S = this.S, list = this.plan(); const w = new Uint32Array(list.length * 64);

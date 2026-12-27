@@ -48,10 +48,10 @@ fn through(m: vec2f, y: f32) -> f32 {
 }
 fn dot_of(m: vec2f) -> f32 { let px = P.w * 1.04 / f32(P.res_w) / P.pitch * 0.6; if (P.mask == 2u) { return smoothstep(0.285 + px, 0.285 - px, hex(m)); } return band(m.x, 0.135, 0.02 + px); }
 struct F { @location(0) now: vec4f, @location(1) a: vec4f, @location(2) b: vec4f }
-fn tau_a() -> vec3f { if (P.phos == 1u) { return vec3f(0.0002); } if (P.phos == 2u) { return vec3f(0.0006); } return vec3f(0.0009, 0.00022, 0.00016); }
-fn tau_b() -> vec3f { if (P.phos == 1u) { return vec3f(0.006); } if (P.phos == 2u) { return vec3f(0.045); } return vec3f(0.0026, 0.007, 0.006); }
-fn wt_a() -> vec3f { if (P.phos == 0u) { return vec3f(0.93, 0.2, 0.14); } return vec3f(0.3); }
-fn wt_b() -> vec3f { if (P.phos == 0u) { return vec3f(0.05, 0.03, 0.025); } if (P.phos == 2u) { return vec3f(0.12); } return vec3f(0.04); }
+fn tau_a() -> vec3f { if (P.phos > 0u) { return vec3f(P.tau_a); } return vec3f(0.0009, 0.00022, 0.00016); }
+fn tau_b() -> vec3f { if (P.phos > 0u) { return vec3f(P.tau_b); } return vec3f(0.0026, 0.007, 0.006); }
+fn wt_a() -> vec3f { if (P.phos > 0u) { return vec3f(P.wt_a); } return vec3f(0.93, 0.2, 0.14); }
+fn wt_b() -> vec3f { if (P.phos > 0u) { return vec3f(P.wt_b); } return vec3f(0.05, 0.03, 0.025); }
 @fragment fn fs(i: V) -> F {
   var o: F; let d = i.p - i.mid.xy; let t = i.mid.zw; let n = vec2f(-t.y, t.x); let vn = i.cov.y; let y = dot(d, n); let x = dot(d, t) - i.cov.z / vn * y; let vt = max(i.cov.x - i.cov.z * i.cov.z / vn, 1e-10); let s = sqrt(vt); let h = max(i.cov.w, s * 0.05);
   let a = (x - h) / (1.41421 * s); let b = (x + h) / (1.41421 * s); let c0 = 0.5 * (i.cur.x + i.cur.y); let c1 = (i.cur.y - i.cur.x) / (2.0 * h); let area = 0.5 * (erfc_(b) - erfc_(a)); let along = ((c0 + c1 * x) * area + c1 * s * 0.398942 * (exp(-b * b) - exp(-a * a))) / (2.0 * h);
