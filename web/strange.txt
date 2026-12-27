@@ -1,0 +1,80 @@
+# What happens on a walk, and when. Change it, save it, and take the camcorder out again: nothing needs to be built.
+#
+# One line is one thing:      when  [and when ...]  [with a chance of it]  ->  what  [, what ...]
+#
+# WHEN   every 40-90          again and again, 40 to 90 seconds apart
+#        at 60                once, 60 seconds in
+#        still 5              you have stood still for 5 seconds           floor 20    the camera has lain on the floor that long
+#        seen 3               it has been in the picture for 3 seconds      unseen 8    it has not been for 8
+#        closer 6             it is within 6 meters                         gone        it is nowhere
+#        near X Z 2           you are within 2 meters of that place         after 3     the corridor has gone round 3 times
+#        running, wet, dark, light, night, lamp                             what is so just now
+#        strange 60           the "How strange it gets" slider is at 60 or more
+#        chance 30%           and only this often
+#        once                 never a second time
+#        "for 20" at the end of the whens: not again for 20 seconds (6 if nothing is said)
+#
+# WHAT   dark here|all|GROUP 3-10     lights out for 3 to 10 seconds       bright here|all|GROUP 5     twice as bright
+#        stand 12 | behind 3 | X Z    it stands about 12 meters off, close behind you, or right there. Never while you would see it come
+#        leave                        it is gone, once you look away
+#        come 0.8 10                  it walks toward you, 0.8 m/s for 10 seconds, but only while you do not look
+#        stare 4                      it keeps turning to you, even while you look
+#        steps 5 [loud]               footsteps, for 5 seconds
+#        take                         somebody picks up the camera you left lying
+#        sound NAME far|near|behind|X Z     clang slam phone shutter horse hum whisper drip knock chime
+#        music stop|slow|60% 20       for 20 seconds
+#        clock stop|back 10           the camera's clock, for 10 seconds
+#        go mall|dream                you are somewhere else
+#        move X Z [DEGREES]           you are at another spot of the same place, looking that way (0 looks toward -Z, 90 toward +X)
+#        wait 2                       before the rest of the line
+#
+# GROUP  the mall: north south court shops food back sky      the dream: corridor water windows street rooms sky
+# With the slider at 0 nothing here happens, except "go" and "move". At 100 the "every" lines come about twice as often as at 20.
+
+[mall]
+every 35-105                          -> sound slam near, wait 0.2, dark here 3-12, music 88% 10, clock stop 10
+every 16-50                           -> sound clang far
+every 40-120                          -> sound shutter far
+every 90-240                          -> sound phone 6.9 -10.7
+every 80-200                          -> sound horse 4.7 45.6
+every 90-220 and strange 30           -> sound hum far
+every 120-300 and strange 30          -> sound chime near, wait 2.5, music stop 7
+
+# Somebody.
+at 8                                  -> stand 34
+unseen 5 and chance 40% for 8         -> stand 26
+unseen 14 for 12                      -> stand 16
+unseen 9 and strange 60 for 25        -> stand 9
+still 3 and unseen 2 for 14           -> steps 4
+seen 4 and strange 50 for 40          -> dark here 2-4, wait 1, leave
+dark and unseen 1 for 20              -> come 0.7 8
+still 9 and strange 70 for 70         -> stand behind 2.6, sound whisper behind
+running and strange 60 for 30         -> steps 5 loud
+floor 22 for 60                       -> take
+
+# The door at the end of the passage behind the shops.
+near 24.9 29 0.9                      -> go dream
+
+[dream]
+at 4                                  -> sound knock 1.1 -9
+every 25-70                           -> sound knock near
+every 12-40                           -> sound drip near
+every 40-110                          -> sound hum far
+every 60-140 and strange 30           -> sound whisper behind
+every 70-160                          -> dark here 1-3
+every 90-200                          -> music slow 14
+every 80-180                          -> clock back 12
+
+after 2 once                          -> stand 30
+after 3 for 9999                      -> dark corridor 2, wait 1, stand 18
+after 4 for 9999                      -> dark corridor 3, wait 1, stand behind 5, steps 3
+wet and unseen 6 for 15               -> stand 14
+wet and unseen 4 and strange 60 for 20 -> come 0.6 9
+still 4 and unseen 2 for 16           -> steps 4
+seen 2 for 20                         -> stare 6
+closer 5 and seen 1 for 40            -> dark all 2-4, wait 0.8, leave, sound whisper near
+floor 14 for 60                       -> take
+
+# A pay phone stands by the water. Whoever is calling knows the way back.
+every 50-100                          -> sound phone 64.6 6
+near 64.6 6 1.1                       -> go mall

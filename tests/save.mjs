@@ -16,10 +16,13 @@ const one = async (query, secs, before, then) => {
   } catch (e) { ok(`${query} ${secs}`, false, e.message); } finally { await b.close(); }
 };
 const sound = (what, r, secs, fps) => { ok(`${what}: every field is there`, Math.abs(r.n - secs * fps) < 2 && Math.abs(r.fps - fps) < .01, `${r.n} at ${r.fps.toFixed(2)}`); const near = (a) => a.length === secs && a.every((t, i) => Math.abs(t - i) < .08); ok(`${what}: picture and sound stay in step`, near(r.flashes) && near(r.beeps), `${r.flashes.map((x) => x.toFixed(2))} | ${r.beeps.map((x) => x.toFixed(2))}`); };
-await Promise.all([
-  one('&tape=6', 8, 'await app.copyTape(1)', async (b, save) => { sound('a copied tape shorter than the video', await save('saved_long'), 8, 59.94); ok('the deck plays its tape again', (await b.ev('app.g.deckMode')) === 1 && (await b.ev('app.copies()')) === 1); }),
-  one('', 4, "await app.setup('PAL tape and set')", async (b, save) => {
+const jobs = [
+  () => one('&tape=6', 8, 'await app.copyTape(1)', async (b, save) => { sound('a copied tape shorter than the video', await save('saved_long'), 8, 59.94); ok('the deck plays its tape again', (await b.ev('app.g.deckMode')) === 1 && (await b.ev('app.copies()')) === 1); }),
+  () => one('', 4, "await app.setup('PAL tape and set')", async (b, save) => {
     sound('PAL', await save('saved_pal'), 4, 50); await b.ev("app.setup('New tape, good cable')"); await b.ev('app.g.deck(0)'); sound('no tape', await save('saved_straight'), 4, 59.94);
     const r = await b.ev("(async()=>{const p=app.saveVideo(false);await new Promise(r=>setTimeout(r,2500));app.saveVideo();return [await p,document.querySelector('#say').textContent]})()"); ok('it stops when told to', r[0] === null && /Stopped/.test(r[1]), r[1]); ok('and the button is back', await b.ev("[...document.querySelectorAll('.framing button')].some(b=>b.textContent==='Save it as a new video')"));
   }),
-]); process.exit(bad ? 1 : 0);
+  () => one('', 3, "await app.setup('New tape, good cable');app.put('a_volume',0)", async (b, save) => { // with the volume at nothing, what is left is the room: the deck, and the TV's own whine above 15 kHz
+    const low = (n) => { const s = ff(['-i', `build/${n}.mp4`, '-af', 'lowpass=f=4000,lowpass=f=4000', '-ac', '1', '-f', 'f32le', '-']), w = new Float32Array(s.buffer.slice(s.byteOffset, s.byteOffset + (s.length & ~3))); return Math.sqrt(w.reduce((q, v) => q + v * v, 0) / w.length); }; await save('saved_loud'); const on = low('saved_loud'); await b.ev("app.put('a_deck',0)"); await save('saved_hush'); const off = low('saved_hush'); ok('with the deck noise off, a saved video has none', on > 1e-3 && off < on * .2, `${on.toExponential(1)} and ${off.toExponential(1)}`);
+  }),
+]; await Promise.all(jobs.slice(0, 2).map((f) => f())); await jobs[2](); process.exit(bad ? 1 : 0);

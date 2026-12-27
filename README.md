@@ -42,7 +42,7 @@ It opens with a few plain choices. **Show all the controls** brings up the whole
 | R | Record | H | Hide the panels |
 | O | Open the cases | 1 to 6 | Change the view |
 
-There are 31 ready-made setups. Here are six:
+There are 32 ready-made setups. The page opens with the cleanest: a quiet tape, a deck in perfect order, and a good cable. Here are six:
 
 ![Six TV screens showing the same sunset](docs/images/setups.jpg)
 
@@ -63,14 +63,30 @@ You have weight: each step drops into the knees, starts and stops take a stride,
 | W A S D | Walk | T | Throw it, or pick it up |
 | Shift | Run | G | Drop it |
 | Mouse | Look. Click first; Escape lets go | F | Lamp |
-| Wheel, Q and E | Zoom | V | See the camera without the tape |
+| Wheel, Q and E | Zoom | V | Watch the tape or the camera, on a TV or without one |
 | C, Space | Crouch, jump | B | See it on the bench |
 | X | Shake it | N, R | Fresh battery, repair |
+| I | Night vision | H | Motor noise on or off |
 | | | Tab | All its settings |
 
-The settings cover the person, lens, chip, circuits, battery, recorder, microphone, and mall, and there are seven ready-made walks. The date in the picture uses a plain system font. To use your own, save it as `web/fonts/stamp.ttf`, which Git ignores. The picture above uses [Analog Mono](https://gleeson.itch.io/analog-mono) by Andrew Gleeson.
+The settings cover the person, lens, chip, circuits, battery, recorder, microphone, and place, and there are ten ready-made walks. The date in the picture uses a plain system font. To use your own, save it as `web/fonts/stamp.ttf`, which Git ignores. The picture above uses [Analog Mono](https://gleeson.itch.io/analog-mono) by Andrew Gleeson.
+
+**Night vision** moves the filter that keeps infrared out of the chip aside and lights an infrared lamp. The picture is black and white, because the dyes that make colors do not stop infrared. Leaves turn white, and eyes shine. A slider adds the green that some makers put in on purpose.
+
+**A dream** is the other place to walk: a hotel corridor that does not end until you turn around, a hall of warm shallow water, and a street of houses that stands indoors. Pick it from the list of walks, or find the door at the end of the passage behind the shops.
+
+![The dream and night vision: a small room standing in a flooded tiled hall, an indoor street under a painted sky, a tall figure with shining eyes in the hotel corridor, and the mall in infrared](docs/images/dream.jpg)
+
+**What strange things happen, and when,** is written in [web/strange.txt](web/strange.txt), one line each, with the words explained at the top. Edit it, save it, and take the camcorder out again. Nothing needs to be built:
+
+```
+still 9 and strange 70 for 70   -> stand behind 2.6, sound whisper behind
+every 35-105                    -> sound slam near, wait 0.2, dark here 3-12
+```
 
 **Watch the tape** brings the recording back to the bench, where everything else works on it.
+
+**Deck noise** (Motor noise on a walk) switches off the whir and clicks of the recorder. That holds for saved videos too. On a walk, switch it off before you record: what the microphone has already picked up is on the tape.
 
 ## Use the look in a game
 

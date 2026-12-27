@@ -2,7 +2,10 @@
 // `tape`: the program is recorded again under these values first. `at`: where a loose thing is held, from the middle of the screen, m.
 // A terminal's own circuits: brightness alone on its wire, with room for sharp letters, and all of the picture on the glass.
 const TERMINAL = { vcr_link: 1, enc_y_bw: 6, vid_bw: 20, width: .94, height: .94 };
+/** The bench at its best: a quiet tape, a deck in perfect order with four heads, brightness and color on wires of their own. What is left is what VHS and a tube are. */
+export const CLEAN = 'Clean video';
 export const SETUPS = {
+  [CLEAN]: { set: { tape_noise: -62, debris: 0, head_wear: 0, vcr_preamp_nf: .1, drum_err: 0, capstan_ecc: 0, reel_drag: 0, heads: 1, vcr_link: 1, tv_comb: 2, b_ripple: 0, a_track: 1 } },
   'New tape, good cable': {},
   'Rental tape, played 300 times': { set: { tape_noise: -37, debris: 30, debris_h: 2.2, coercivity: 620, tape_heat: 18, stretch: 260, head_wear: .07, tracking: 8, reel_drag: 30, drum_err: .5, back_tension: .22, crease: 1.2, crease_pos: 8 } },
   'Six hours on one tape (EP)': { tape: { rec_speed: 2 } },

@@ -23,6 +23,15 @@ pub const TREAD: u64 = 16
 pub const CONCRETE: u64 = 17
 pub const DOOR: u64 = 18
 pub const GOODS: u64 = 19
+pub const TILE: u64 = 20
+pub const RUNNER: u64 = 21   // the carpet of a hotel
+pub const PATTERN: u64 = 22  // its wallpaper
+pub const POOL: u64 = 23     // a sheet of water; nothing stands on it
+pub const GRASS: u64 = 24
+pub const SIDING: u64 = 25
+pub const HEAVEN: u64 = 26   // a sky that is painted on
+pub const WINDOW: u64 = 27   // shines, with a cross in it
+pub const ROAD: u64 = 28
 pub const GHOST: u64 = 255   // only in the way
 // Which lights go together.
 pub const NORTH: u64 = 0
@@ -38,29 +47,37 @@ pub const NONE: u64 = 15
 @derive(Copy)
 pub struct Box { pub x0: f64, pub y0: f64, pub z0: f64, pub x1: f64, pub y1: f64, pub z1: f64, pub mat: u64, pub group: u64, pub sign: u64, pub fine: u64, pub round: bool }
 @derive(Copy)
-pub struct Thing { pub kind: u64, pub x: f64, pub y: f64, pub z: f64, pub turn: f64 } // 0 bench, 1 palm, 2 bin, 3 table, 4 figure, 5 pay phone, 6 horse, 7 gum
+pub struct Thing { pub kind: u64, pub x: f64, pub y: f64, pub z: f64, pub turn: f64 } // 0 bench, 1 palm, 2 bin, 3 table, 4 figure, 5 pay phone, 6 horse, 7 gum, 8 roof, 9 swing, 10 street lamp
 @derive(Copy)
 pub struct P3 { pub x: f64, pub y: f64, pub z: f64 }
-pub struct Mall { pub boxes: Vec<Box>, pub things: Vec<Thing>, pub speakers: Vec<P3>, pub rooms: Vec<Box> }
+/// Walk into this square going that way, and you are somewhere else: the same step, from one middle to the other, turned.
+@derive(Copy)
+pub struct Warp { pub x0: f64, pub z0: f64, pub x1: f64, pub z1: f64, pub dx: f64, pub dz: f64, pub ax: f64, pub az: f64, pub bx: f64, pub bz: f64, pub turn: f64, pub need: u64, pub again: bool }
+/// A place to walk in: what it is made of, what stands in it, where its sounds come from, where somebody might stand, and how big it sounds.
+/// `colors`: red, green, blue, and how much infrared against that, for each of the eight groups of lights. `gains`: how bright each group is.
+pub struct Mall { pub boxes: Vec<Box>, pub things: Vec<Thing>, pub speakers: Vec<P3>, pub rooms: Vec<Box>, pub spots: Vec<P3>, pub sources: Vec<P3>, pub warps: Vec<Warp>, pub colors: Vec<f64>, pub gains: Vec<f64>, pub start: P3, pub water: Box, pub cubic: f64, pub square: f64, pub kind: u64 }
+pub fn empty(kind: u64) -> Mall {
+    Mall { boxes: [], things: [], speakers: [], rooms: [], spots: [], sources: [], warps: [], colors: [], gains: [], start: P3 { x: 0.0, y: 0.0, z: 0.0 }, water: Box { x0: 0.0, y0: -99.0, z0: 0.0, x1: 0.0, y1: -99.0, z1: 0.0, mat: POOL, group: NONE, sign: 0, fine: 1, round: false }, cubic: 13000.0, square: 8000.0, kind: kind }
+}
 
-fn b(mut m: Mall, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64, mat: u64, fine: u64) {
+pub fn b(mut m: Mall, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64, mat: u64, fine: u64) {
     m.boxes.push(Box { x0: std.num.min(x0, x1), y0: y0, z0: std.num.min(z0, z1), x1: std.num.max(x0, x1), y1: y1, z1: std.num.max(z0, z1), mat: mat, group: NONE, sign: 0, fine: fine, round: false })
 }
-fn lit(mut m: Mall, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64, mat: u64, group: u64, sign: u64) {
+pub fn lit(mut m: Mall, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64, mat: u64, group: u64, sign: u64) {
     m.boxes.push(Box { x0: std.num.min(x0, x1), y0: y0, z0: std.num.min(z0, z1), x1: std.num.max(x0, x1), y1: y1, z1: std.num.max(z0, z1), mat: mat, group: group, sign: sign, fine: 1, round: false })
 }
-fn drum(mut m: Mall, x: f64, z: f64, r: f64, y0: f64, y1: f64, mat: u64, fine: u64) {
+pub fn drum(mut m: Mall, x: f64, z: f64, r: f64, y0: f64, y1: f64, mat: u64, fine: u64) {
     m.boxes.push(Box { x0: x - r, y0: y0, z0: z - r, x1: x + r, y1: y1, z1: z + r, mat: mat, group: NONE, sign: 0, fine: fine, round: true })
 }
-fn room(mut m: Mall, x0: f64, z0: f64, x1: f64, z1: f64, h: f64) {
-    m.rooms.push(Box { x0: std.num.min(x0, x1), y0: 0.0, z0: std.num.min(z0, z1), x1: std.num.max(x0, x1), y1: h, z1: std.num.max(z0, z1), mat: 0, group: 0, sign: 0, fine: 0, round: false })
+pub fn room(mut m: Mall, x0: f64, z0: f64, x1: f64, z1: f64, h: f64, group: u64) {
+    m.rooms.push(Box { x0: std.num.min(x0, x1), y0: 0.0, z0: std.num.min(z0, z1), x1: std.num.max(x0, x1), y1: h, z1: std.num.max(z0, z1), mat: 0, group: group, sign: 0, fine: 0, round: false })
 }
 /// Something from the model shop, with a plain box around what of it is in the way.
-fn put(mut m: Mall, kind: u64, x: f64, y: f64, z: f64, turn: f64) {
+pub fn put(mut m: Mall, kind: u64, x: f64, y: f64, z: f64, turn: f64) {
     m.things.push(Thing { kind: kind, x: x, y: y, z: z, turn: turn })
-    let w: [f64; 8] = [0.85, 0.36, 0.25, 0.42, 0.2, 0.3, 0.32, 0.17]
-    let d: [f64; 8] = [0.27, 0.36, 0.25, 0.42, 0.2, 0.25, 0.62, 0.17]
-    let h: [f64; 8] = [0.82, 0.46, 0.84, 0.75, 1.75, 1.7, 1.2, 1.25]
+    let w: [f64; 11] = [0.85, 0.36, 0.25, 0.42, 0.2, 0.3, 0.32, 0.17, 0.0, 1.7, 0.13]
+    let d: [f64; 11] = [0.27, 0.36, 0.25, 0.42, 0.2, 0.25, 0.62, 0.17, 0.0, 0.5, 0.13]
+    let h: [f64; 11] = [0.82, 0.46, 0.84, 0.75, 1.75, 1.7, 1.2, 1.25, 0.0, 2.3, 3.6]
     let side: bool = std.f64.abs(std.f64.sin(turn * 0.0174533)) > 0.7
     let a: f64 = if side { d[kind] } else { w[kind] }
     let c: f64 = if side { w[kind] } else { d[kind] }
@@ -70,7 +87,7 @@ fn put(mut m: Mall, kind: u64, x: f64, y: f64, z: f64, turn: f64) {
 /// A shop on one side of a hall. `s`: 1 or -1, the side. `kind`: 0 shuttered, 1 lit, 2 dark, 3 papered over, 4 its shutter half up.
 fn shop(mut m: Mall, s: f64, z0: f64, z1: f64, kind: u64, sign: u64) {
     let mid: f64 = (z0 + z1) * 0.5
-    room(mut m, s * 6.0, z0 + 0.2, s * 14.0, z1 - 0.2, 3.5)
+    room(mut m, s * 6.0, z0 + 0.2, s * 14.0, z1 - 0.2, 3.5, SHOPS)
     b(mut m, s * 5.92, 0.0, z0 - 0.25, s * 6.3, 4.2, z0 + 0.25, STRIPE, 4)
     b(mut m, s * 6.3, 0.0, z0 - 0.2, s * 14.0, 3.6, z0 + 0.2, WALL, 2)
     b(mut m, s * 6.0, 2.95, z0 + 0.25, s * 6.3, 4.2, z1 - 0.25, WALL, 4)
@@ -124,7 +141,16 @@ fn escalator(mut m: Mall, s: f64) {
 }
 
 pub fn open() -> Mall {
-    let m: Mall = Mall { boxes: [], things: [], speakers: [], rooms: [] }
+    let m: Mall = empty(0)
+    m.start = P3 { x: 2.0, y: -0.05, z: 43.5 } // y: which way you look
+    m.colors = [1.0, 0.95, 0.80, 0.06, 1.0, 0.96, 0.84, 0.06, 1.0, 0.82, 0.60, 0.06, 1.0, 0.90, 0.74, 0.25, 1.0, 0.86, 0.62, 0.06, 0.88, 1.0, 0.82, 0.06, 0.42, 0.56, 1.0, 0.7, 0.86, 0.98, 0.90, 0.06]
+    m.gains = [1.0, 1.0, 1.1, 0.8, 1.1, 1.1, 0.05, 1.0]
+    // The fountain, two tubes that fail, the air plant, and a tube in the passage.
+    for q in [[0.0f64, 1.4, 0.0], [2.4f64, 4.1, 24.4], [-2.4f64, 4.1, -22.0], [0.0f64, 8.6, 9.0], [16.1f64, 2.5, 29.0]] { m.sources.push(P3 { x: q[0], y: q[1], z: q[2] }) }
+    let xs: [f64; 26] = [0.0, 3.0, -3.4, 4.6, -4.7, 0.6, 2.2, -2.6, 0.0, 4.0, -4.2, 0.7, 11.0, -11.0, 10.0, -10.2, 22.0, 25.0, 0.0, -9.0, 9.4, 2.4, 9.0, -8.6, 3.6, -3.0]
+    let ys: [f64; 26] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.5, 4.5, 4.5, 4.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let zs: [f64; 26] = [45.5, 38.0, 33.0, 26.0, 20.0, 13.0, -13.0, -18.0, -24.5, -29.0, -36.0, -44.0, 6.0, -5.0, -9.0, 9.0, 29.0, 29.0, -49.0, -58.0, -63.0, -55.0, 15.0, 22.0, 8.0, -9.0]
+    for i in 0..26u64 { m.spots.push(P3 { x: xs[i], y: ys[i], z: zs[i] }) }
     // Floors and the outer walls.
     b(mut m, -14.0, -0.3, -67.0, 14.0, 0.0, 47.0, FLOOR, 4)
     b(mut m, -14.4, 0.0, -67.4, -14.0, 9.4, 47.4, WALL, 3)
@@ -137,7 +163,7 @@ pub fn open() -> Mall {
     let kinds: [u64; 20] = [2, 0, 1, 0, 3, 0, 4, 9, 2, 0, 0, 3, 0, 1, 2, 2, 0, 0, 4, 0]
     for h in 0..2u64 {
         let f: f64 = if h == 0 { 1.0 } else { -1.0 }
-        room(mut m, -6.0, f * 11.0, 6.0, f * 47.0, 4.2)
+        room(mut m, -6.0, f * 11.0, 6.0, f * 47.0, 4.2, h)
         b(mut m, -6.3, 4.2, f * 11.0, 6.3, 4.6, f * 47.0, CEILING, 4)
         for i in 0..5u64 {
             for q in 0..2u64 {
@@ -168,7 +194,7 @@ pub fn open() -> Mall {
         }
     }
     // The way behind the shops: a passage that ends at a door.
-    room(mut m, 6.0, 28.0, 26.0, 30.0, 2.6)
+    room(mut m, 6.0, 28.0, 26.0, 30.0, 2.6, BACK)
     b(mut m, 6.0, 0.0, 25.5, 6.3, 4.2, 28.0, WALL, 4)
     b(mut m, 6.0, 0.0, 30.0, 6.3, 4.2, 32.7, WALL, 4)
     b(mut m, 6.0, 2.6, 28.0, 6.3, 4.2, 30.0, WALL, 4)
@@ -189,7 +215,7 @@ pub fn open() -> Mall {
     put(mut m, 7, -4.9, 0.0, 45.9, 0.0)
     put(mut m, 7, -5.3, 0.0, 45.9, 0.0)
     // The fountain court.
-    room(mut m, -14.0, -11.0, 14.0, 11.0, 9.6)
+    room(mut m, -14.0, -11.0, 14.0, 11.0, 9.6, COURT)
     for f in [1.0f64, -1.0] {
         b(mut m, -14.0, 4.2, f * 11.0, 14.0, 9.4, f * 11.4, WALL, 3)
         b(mut m, -14.0, 0.0, f * 11.0, -6.3, 4.2, f * 11.4, WALL, 3)
@@ -233,7 +259,7 @@ pub fn open() -> Mall {
     drum(mut m, 0.0, 0.0, 0.75, 0.3, 1.0, BRICK, 5)
     drum(mut m, 0.0, 0.0, 0.28, 1.0, 1.55, BRICK, 5)
     // The food court.
-    room(mut m, -14.0, -67.0, 14.0, -47.0, 5.0)
+    room(mut m, -14.0, -67.0, 14.0, -47.0, 5.0, FOOD)
     b(mut m, -14.0, 5.0, -67.0, 14.0, 5.4, -46.8, CEILING, 3)
     b(mut m, -14.0, 0.0, -47.2, -6.3, 5.0, -46.8, WALL, 3)
     b(mut m, 6.3, 0.0, -47.2, 14.0, 5.0, -46.8, WALL, 3)
@@ -262,7 +288,7 @@ pub fn open() -> Mall {
 pub fn solid(m: Mall, x: f64, y: f64, z: f64, glass: bool) -> bool {
     for i in 0..m.boxes.len() {
         let q: Box = m.boxes[i]
-        if q.mat != GHOST && (glass || q.mat != GLASS) && x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1 && z > q.z0 && z < q.z1 {
+        if q.mat != GHOST && q.mat != POOL && (glass || q.mat != GLASS) && x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1 && z > q.z0 && z < q.z1 {
             if !q.round { return true }
             let r: f64 = (q.x1 - q.x0) * 0.5
             let dx: f64 = x - (q.x0 + q.x1) * 0.5
@@ -273,7 +299,7 @@ pub fn solid(m: Mall, x: f64, y: f64, z: f64, glass: bool) -> bool {
     false
 }
 fn inside(m: Mall, x: f64, y: f64, z: f64) -> bool {
-    for i in 0..m.rooms.len() { let q: Box = m.rooms[i]; if x > q.x0 - 0.5 && x < q.x1 + 0.5 && y > -0.1 && y < q.y1 + 0.5 && z > q.z0 - 0.5 && z < q.z1 + 0.5 { return true } }
+    for i in 0..m.rooms.len() { let q: Box = m.rooms[i]; if x > q.x0 - 0.5 && x < q.x1 + 0.5 && y > -0.4 && y < q.y1 + 0.5 && z > q.z0 - 0.5 && z < q.z1 + 0.5 { return true } }
     false
 }
 /// How many boxes a straight line runs through: 0 is a clear way.
@@ -298,7 +324,7 @@ pub fn between(m: Mall, a: P3, c: P3) -> f64 {
                 t0 = std.num.max(t0, std.num.min(u, v))
                 t1 = std.num.min(t1, std.num.max(u, v))
             }
-            if t1 > t0 { n += if q.mat == GLASS { 0.4 } else { std.num.min((t1 - t0) * std.f64.sqrt(dx * dx + dy * dy + dz * dz) * 6.0, 1.0) } }
+            if t1 > t0 { n += if q.mat == GLASS || q.mat == POOL { 0.4 } else { std.num.min((t1 - t0) * std.f64.sqrt(dx * dx + dy * dy + dz * dz) * 6.0, 1.0) } }
         }
     }
     n

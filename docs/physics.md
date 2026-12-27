@@ -32,6 +32,10 @@ The camcorder comes before all of this. Its recorder and tape are the ones above
 | The mall's light | Rays from every surface to the lamps and to each other, eight groups of lamps apart, so each can flicker or fail | `web/wgsl/mall.wgsl` |
 | Lens | Rays through the opening and over the time the shutter is open: depth of field, motion blur, distortion, vignetting, scattered light | `mall.wgsl` |
 | Chip | Cyan, yellow, magenta, and green cells read in pairs of rows; full well, shot noise, dark charge that doubles every 8 degrees, smear down the columns | `mall.wgsl` |
+| Night vision | The infrared filter swings aside and infrared diodes light up. Each lamp group and paint has its own share of infrared; every cell of the chip takes it alike, so there is no color. A slow shutter lets the chip gather for up to 8 fields, and a memory repeats the picture meanwhile | `mall.wgsl`, `cam/world.blood` |
+| Haze, water, eyes | Haze sends lamp light back along each ray; water reflects, bends, and tints; an eye returns light to the lamp beside the lens | `mall.wgsl` |
+| The places | Boxes and models for the mall and the dream. The dream's doors move you, your motion, and the camera together, so the joint does not show | `cam/mall.blood`, `cam/dream.blood` |
+| Strange things | `web/strange.txt` says when; the simulation says how it looks and sounds | `web/strange.js` |
 | Camera circuits | Color from the difference of neighbors, one color difference a line; white balance, knee, gamma, sharpening, converter ripple | `mall.wgsl` |
 | Motors | Iris then gain, white balance, and a focus that climbs toward sharper, all from what the chip saw a few fields ago | `cam/world.blood` |
 | Microphone | Every loudspeaker with its own delay, floor reflection, air loss, and walls in between; a reverberant field from Sabine's formula; two cardioid capsules; handling, wind, and motor noise; clipping and automatic level | `cam/mic.blood` |
@@ -64,8 +68,8 @@ Run these from the project folder. Each prints what it expected and what it got.
 | `node tests/params.mjs` | Every adjustment reaches the simulation (sound has its own checks) |
 | `node tests/hands.mjs` | Knobs, plugs, magnets, sound, video files, saving, eject |
 | `node tests/easy.mjs` | The plain controls, a video put on the tape, copying, pausing, typing on the toy computer, phosphor colors and fading, bars from a call |
-| `node tests/save.mjs` | A saved video has every field, with picture and sound within 0.08 seconds of the original: from a tape copy shorter than the video, in PAL, and with no tape. Needs ffmpeg |
-| `node tests/walk.mjs` | A step lifts the head 6 cm, 1.8 steps a second, and 2.7 running. A quick swing makes the drum 300 µs late, and not at all without its inertia. Thrown, it lands, loses power, and can be picked up. Sounds change sides when you turn. All 87 settings do something |
+| `node tests/save.mjs` | A saved video has every field, with picture and sound within 0.08 seconds of the original: from a tape copy shorter than the video, in PAL, and with no tape. With the deck noise off, it has none. Needs ffmpeg |
+| `node tests/walk.mjs` | A step lifts the head 6 cm, 1.8 steps a second, and 2.7 running. A quick swing makes the drum 300 µs late, and not at all without its inertia. Thrown, it lands, loses power, and can be picked up. Sounds change sides when you turn. All 94 settings do something. Every line of `strange.txt` can be read and does what it says, nobody moves while in the picture, and the dream's doors lead where they should. In total darkness, infrared lifts the picture from 8 to 78 of 255 |
 | `node tests/rope.mjs` | Cables come to rest and stay there |
 | `node tests/look_all.mjs` | Every setup's look can be exported |
 | `node tests/look_compare.mjs "setup" out.png` | A picture on the simulated screen beside the same one through its exported look |
@@ -86,6 +90,7 @@ Run these from the project folder. Each prints what it expected and what it got.
 - **Tape copies** go straight from one deck to the other, with no cable between. Both decks have the same settings and share one drum, so their wobble is the same, and each copy is 0.1 seconds shorter. The linear sound is brought back to its level at the usual bias.
 - **Saved videos** show the screen straight on, at 1440 by 1080, one picture for each field. A video longer than the tape goes through in pieces, so the tape's marks come around again with each. Sound is left out past ten minutes.
 - **The camcorder's drum.** Past 150 µs late its servo is taken to slip to the next pulse, so the picture jumps instead of losing its tracks altogether. The tape in the camera is never pulled off its track by a knock, only off the head.
+- **Infrared** is one band. How much of it each paint returns is estimated from its color, its bounces use the visible colors, and it is focused like visible light.
 - **Walking** is a cycle shaped to look like a person's, on springs that are solved. No muscles are simulated.
 - **The mall** keeps its light at points 20 cm to a meter apart, so small shadows are soft. A mirror shows one reflection, and rough metal none. Walls between you and a sound dull it, but it does not bend around corners.
 - **Opened TV.** Lifting a case off changes the view, not the shielding.

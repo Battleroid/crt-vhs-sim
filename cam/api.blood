@@ -1,6 +1,6 @@
 namespace cam.api
 // What JavaScript calls.
-@export("cam_mall") pub fn cam_mall() -> u64 { std.hot.box_new<cam.mall.Mall>(cam.mall.open()) }
+@export("cam_mall") pub fn cam_mall(place: u32) -> u64 { std.hot.box_new<cam.mall.Mall>(if place == 1 { cam.dream.open() } else { cam.mall.open() }) }
 /// How many: boxes, things, loudspeakers, light places; and the shaders' boxes and faces.
 @export("cam_pack") pub fn cam_pack(h: u64, mut boxes: [f32], mut faces: [f32], mut things: [f32], mut o: [u32]) {
     let m: cam.mall.Mall = std.hot.box_take<cam.mall.Mall>(h)
@@ -19,7 +19,14 @@ namespace cam.api
 @export("cam_bvh") pub fn cam_bvh(b: [f32], n: u32, mut nodes: [f32], mut order: [u32]) -> u32 { cam.bvh.build(b, n.to_u64(), mut nodes, mut order).to_u32() }
 
 // ---------- The camcorder and whoever carries it ----------
-@export("cam_open") pub fn cam_open(seed: u32) -> u64 { std.hot.box_new<cam.world.World>(cam.world.open(seed.to_u64())) }
+@export("cam_open") pub fn cam_open(seed: u32, place: u32) -> u64 { std.hot.box_new<cam.world.World>(cam.world.open(seed.to_u64(), place.to_u64())) }
+/// Something strange happens, if it can: see `cam.world.act`.
+@export("cam_act") pub fn cam_act(h: u64, kind: u32, a: f64, b: f64, c: f64, d: f64) -> u32 {
+    let w: cam.world.World = std.hot.box_take<cam.world.World>(h)
+    let ok: bool = cam.world.act(mut w, kind.to_u64(), a, b, c, d)
+    std.hot.box_put<cam.world.World>(h, move w)
+    if ok { 1 } else { 0 }
+}
 @export("cam_set") pub fn cam_set(h: u64, i: u32, x: f64) {
     let w: cam.world.World = std.hot.box_take<cam.world.World>(h)
     if i.to_u64() < cam.p.COUNT { w.v[i.to_u64()] = x }

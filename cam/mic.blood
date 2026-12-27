@@ -18,7 +18,7 @@ pub struct Mic {
     room: Vec<f32>, tail: [f64; 8], sum: f64
     beat: f64, wob: f64, hp: [f64; 8], lp: [f64; 12]
     step: f64, step_a: f64, his: f64, his_a: f64, drip: f64, drip_hz: f64, hum: f64
-    ev: f64, ev_kind: u64, ev_next: f64, ev_at: [f64; 3], ev_n: f64, was_dark: f64
+    ev: f64, ev_kind: u64, ev_at: [f64; 3], ev_n: f64
     acc: Vec<f64>, acc_at: f64, drum: f64, zoom: f64, zm: f64
     env: f64, gain: f64, out: Vec<f32>, wow: f64
 }
@@ -36,7 +36,7 @@ pub fn open(sr: f64) -> Mic {
         room: Vec.filled<f32>(ROOM * 8192, 0.0), tail: z8, sum: 0.0
         beat: 0.0, wob: 0.0, hp: z8, lp: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         step: 0.0, step_a: 0.0, his: 0.0, his_a: 0.0, drip: 0.0, drip_hz: 900.0, hum: 0.0
-        ev: -1.0, ev_kind: 0, ev_next: 14.0, ev_at: [0.0, 1.0, 0.0], ev_n: 1.5, was_dark: 0.0
+        ev: -1.0, ev_kind: 0, ev_at: [0.0, 1.0, 0.0], ev_n: 1.5
         acc: Vec.filled<f64>(64, 0.0), acc_at: 0.0, drum: 0.0, zoom: 0.0, zm: 0.0
         env: 0.01, gain: 1.0, out: Vec.filled<f32>(8192, 0.0), wow: 0.0
     }
@@ -91,6 +91,8 @@ pub fn tell(mut m: Mic, v: [f64], say: [f32]) {
     let f: [f64; 7] = [m.say[16], m.say[17], m.say[18], m.say[24], m.say[25], m.say[26], m.say[116]]
     aim(mut m, 21, f[0], f[1], f[2], 0.0, fl)
     aim(mut m, 22, f[3], f[4] + 0.05, f[5], f[6], fl)
+    // Somewhere, something. What, where and when is said by the walk.
+    if m.say[117] > 0.0 { let k: u64 = m.say[117].to_u64() - 1; begin(mut m, k); m.ev_at = [m.say[118], m.say[119], m.say[120]]; m.ev_n = m.say[121] }
     let e: [f64; 4] = [m.ev_at[0], m.ev_at[1], m.ev_at[2], m.ev_n]
     aim(mut m, 23, e[0], e[1], e[2], e[3], fl)
     if m.say[10] > 0.0 { m.step = 0.0; m.step_a = m.say[10] }
@@ -103,15 +105,10 @@ pub fn tell(mut m: Mic, v: [f64], say: [f32]) {
     for i in 0..64u64 { m.acc[i] = m.say[128 + i] }
     m.acc_at = 0.0
     if m.first { for i in 0..SLOTS { m.slots[i].d = m.slots[i].d_to; m.slots[i].e = m.slots[i].e_to; m.slots[i].k = m.slots[i].k_to }; m.first = false }
-    // The breaker drops, and somewhere a relay comes in again.
-    if m.say[23] != m.was_dark && q(m, cam.p.MALL_ODD) > 0.0 { m.was_dark = m.say[23]; begin(mut m, 1); m.ev_at = [m.say[0] + 4.0, 3.0, m.say[2] - 9.0]; m.ev_n = 0.6 }
 }
 fn begin(mut m: Mic, kind: u64) {
     m.ev = 0.0
     m.ev_kind = kind
-    let a: f64 = rand(mut m)
-    m.ev_at = [(rand(mut m) - 0.5) * 16.0, 1.0 + a * 1.5, if a > 0.5 { m.say[2] + 24.0 + 20.0 * rand(mut m) } else { m.say[2] - 24.0 - 20.0 * rand(mut m) }]
-    m.ev_n = 0.8 + rand(mut m)
     if kind == 0 {
         let hz: [f64; 6] = [187.0, 341.0, 522.0, 911.0, 1377.0, 2210.0]
         let k: f64 = 0.7 + 0.6 * rand(mut m)
@@ -126,7 +123,17 @@ fn note(mut m: Mic, midi: f64, a: f64, kind: u64, long: f64) {
     for i in 0..m.notes.len() { let g: f64 = if m.notes[i].a == 0.0 { 1000.0 } else { m.notes[i].age / m.notes[i].long }; if g > old { old = g; best = i } }
     m.notes[best] = Note { hz: 440.0 * std.f64.pow(2.0, (midi - 69.0) / 12.0), ph: 0.0, a: a, age: 0.0, kind: kind, long: long }
 }
+/// The other place has a tune of its own: a slow waltz on a music box, over one low chord that does not go with it.
+fn waltz(mut m: Mic, eighth: u64) {
+    let tune: [f64; 48] = [76.0, 0.0, 0.0, 72.0, 0.0, 0.0, 77.0, 0.0, 76.0, 72.0, 0.0, 0.0, 74.0, 0.0, 0.0, 71.0, 0.0, 0.0, 74.0, 0.0, 72.0, 69.0, 0.0, 0.0, 76.0, 0.0, 0.0, 72.0, 0.0, 0.0, 81.0, 0.0, 79.0, 77.0, 0.0, 0.0, 76.0, 0.0, 74.0, 71.0, 0.0, 68.0, 69.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let low: [f64; 8] = [45.0, 41.0, 43.0, 45.0, 45.0, 41.0, 40.0, 45.0]
+    let e: u64 = eighth % 48
+    if e % 6 == 0 { note(mut m, low[e / 6], 0.16, 1, 5.5); note(mut m, low[e / 6] + 7.0, 0.09, 1, 5.5); note(mut m, 51.0, 0.05, 1, 5.5) }
+    // A pin or two of the cylinder is bent, and now and then one is missing.
+    if tune[e] > 0.0 && rand(mut m) > 0.09 { note(mut m, tune[e] + 12.0 + (if e % 17 == 9 { -0.35 } else { 0.0 }), 0.15, 0, 2.6) }
+}
 fn bar(mut m: Mic, eighth: u64) {
+    if m.say[125] > 0.5 { waltz(mut m, eighth); return }
     let roots: [f64; 16] = [39.0, 36.0, 41.0, 34.0, 43.0, 36.0, 41.0, 34.0, 44.0, 44.0, 43.0, 36.0, 41.0, 34.0, 39.0, 34.0]
     let chords: [f64; 64] = [55.0, 58.0, 62.0, 67.0, 55.0, 58.0, 63.0, 62.0, 56.0, 60.0, 63.0, 67.0, 56.0, 60.0, 62.0, 67.0, 58.0, 62.0, 65.0, 53.0, 58.0, 61.0, 64.0, 55.0, 56.0, 60.0, 63.0, 67.0, 56.0, 60.0, 63.0, 65.0, 55.0, 60.0, 63.0, 67.0, 56.0, 59.0, 63.0, 65.0, 58.0, 62.0, 65.0, 53.0, 58.0, 63.0, 67.0, 55.0, 56.0, 60.0, 63.0, 68.0, 56.0, 62.0, 65.0, 68.0, 55.0, 58.0, 62.0, 65.0, 56.0, 60.0, 62.0, 65.0]
     // Eight places a bar; 0 is a rest.
@@ -190,16 +197,14 @@ fn foot(mut m: Mic, t: f64, a: f64) -> f64 {
         let u: f64 = t - k.to_f64() * 0.085
         if u >= 0.0 { s += (std.f64.sin(TAU * 112.0 * u) * std.f64.exp(-u * 42.0) * 1.3 + std.f64.sin(TAU * 640.0 * u) * std.f64.exp(-u * 130.0) * 0.8 + n * std.f64.exp(-u * 210.0) * 0.9) * (if k == 0 { 1.0 } else { 0.45 }) }
     }
+    // In water: a slosh, and the drops that fall back.
+    if m.say[122] > 0.5 { let u: f64 = std.f64.exp(-t * 11.0) * std.num.min(t * 60.0, 1.0); return (m.lp[3] * 2.2 * u + std.f64.sin(TAU * (420.0 + 900.0 * t) * t) * std.f64.exp(-(t - 0.12) * (t - 0.12) * 900.0) * 0.5) * a * 0.07 }
     s * a * 0.05
 }
 /// Something, somewhere else.
 fn other(mut m: Mic, dt: f64) -> f64 {
     let odd: f64 = q(m, cam.p.MALL_ODD) * 0.01
-    if m.ev < 0.0 {
-        m.ev_next -= dt * (0.3 + 1.2 * odd)
-        if odd > 0.0 && m.ev_next < 0.0 { m.ev_next = 16.0 + 40.0 * rand(mut m); let k: u64 = (rand(mut m) * 5.99).to_u64(); begin(mut m, k) }
-        return 0.0
-    }
+    if m.ev < 0.0 { return 0.0 }
     let t: f64 = m.ev
     m.ev += dt
     let s: f64 = 0.0
@@ -228,6 +233,28 @@ fn other(mut m: Mic, dt: f64) -> f64 {
         let u: f64 = t - i * 0.46
         if i < 12.0 && ns[i.to_u64()] > 0.0 { let hz: f64 = 440.0 * std.f64.pow(2.0, (ns[i.to_u64()] + 6.6 - t * 0.35 - 57.0) / 12.0); s = (if wrap(hz * u) < 0.5 { 0.05 } else { -0.05 }) * std.f64.exp(-u * 4.0) }
         if t > 6.0 { m.ev = -1.0 }
+    } else if m.ev_kind == 6 {
+        // A whisper: breath shaped by a mouth, and no words in it.
+        let n: f64 = noise(mut m)
+        let f: f64 = 0.16 + 0.08 * std.f64.sin(t * 7.3) + 0.05 * std.f64.sin(t * 17.0)
+        m.lp[2] += (n - m.lp[2]) * f
+        s = (n * 0.25 + m.lp[2]) * std.f64.abs(std.f64.sin(t * 9.1) * std.f64.sin(t * 2.3)) * std.num.clamp(3.2 - t, 0.0, 1.0) * 0.16
+        if t > 3.2 { m.ev = -1.0 }
+    } else if m.ev_kind == 7 {
+        // One drop.
+        s = std.f64.sin(TAU * (1150.0 + 2600.0 * t) * t) * std.f64.exp(-t * 38.0) * 0.5
+        if t > 0.4 { m.ev = -1.0 }
+    } else if m.ev_kind == 8 {
+        // Three knocks on a hollow door.
+        let c: f64 = t % 0.42
+        s = (std.f64.sin(TAU * 146.0 * c) + 0.6 * std.f64.sin(TAU * 263.0 * c)) * std.f64.exp(-c * 34.0) * 0.8
+        if t > 1.2 { m.ev = -1.0 }
+    } else if m.ev_kind == 9 {
+        // The public address: two notes, and then nobody says anything.
+        let hz: f64 = if t < 0.9 { 523.3 } else { 415.3 }
+        let c: f64 = if t < 0.9 { t } else { t - 0.9 }
+        s = (std.f64.sin(TAU * hz * c) + 0.3 * std.f64.sin(TAU * hz * 3.0 * c) * std.f64.exp(-c * 5.0)) * std.f64.exp(-c * 1.8) * 0.12 + (if t > 2.4 && t < 6.0 { noise(mut m) * 0.006 } else { 0.0 })
+        if t > 6.0 { m.ev = -1.0 }
     } else {
         // Somebody humming along. Not quite with the music.
         let ns: [f64; 5] = [50.0, 53.0, 51.0, 46.0, 46.0]
@@ -253,14 +280,15 @@ pub fn run(mut m: Mic, mut out: [f32]) {
     let dt: f64 = 1.0 / m.sr
     let lens: [u64; 8] = [2003, 2521, 3089, 3671, 4391, 5167, 5987, 7129]
     let k48: f64 = std.num.min(m.sr / 48000.0, 1.14)
-    // Sabine: thirteen thousand cubic meters, eight thousand square meters of wall, floor and ceiling.
+    // Sabine, from how many cubic meters there are and how many square meters of wall, floor and ceiling.
+    let square: f64 = std.num.max(m.say[124], 500.0)
     let soak: f64 = q(m, cam.p.MALL_SOAK) * 0.01
-    let rt: f64 = 0.161 * 13000.0 / (8000.0 * soak)
+    let rt: f64 = 0.161 * std.num.max(m.say[123], 500.0) / (square * soak)
     let back: [f64; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     let kept: f64 = 0.0
     for j in 0..ROOM { back[j] = std.f64.pow(10.0, -3.0 * lens[j].to_f64() * k48 * dt / rt); kept += back[j] * back[j] / 8.0 }
     // The even sound that fills it is this strong against each source at a meter.
-    let fill: f64 = std.f64.sqrt(50.3 / (8000.0 * soak)) * std.f64.sqrt(1.0 - kept)
+    let fill: f64 = std.f64.sqrt(50.3 / (square * soak)) * std.f64.sqrt(1.0 - kept)
     let hum: f64 = db(q(m, cam.p.MALL_HUM))
     let water: f64 = db(q(m, cam.p.MALL_WATER))
     let touch: f64 = q(m, cam.p.MIC_TOUCH)

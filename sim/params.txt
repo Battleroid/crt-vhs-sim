@@ -171,6 +171,7 @@ a_volume|audio|Volume||0|1|0.5
 a_track|audio|Sound track||0|1|0|Linear,Hi-Fi
 a_bias|audio|Audio bias|%|0|200|100
 a_machine|audio|Machine sounds||0|1|0.35
+a_deck|audio|Deck noise||0|1|1|Off,On
 # room
 room|cabinet|Room light|lux|0|2000|60
 shutter|cabinet|Exposure time (eye about 14)|ms|0|100|14

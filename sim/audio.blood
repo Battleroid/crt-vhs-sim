@@ -271,7 +271,7 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
     let mach: f64 = e.v[sim.p.A_MACHINE]
     // Clicks: a relay, a solenoid, a cam at its end.
     if e.was_power != e.v[sim.p.POWER] { e.click = 1.0; e.click_hz = 420.0; e.was_power = e.v[sim.p.POWER] }
-    if e.was_mode != mode { e.click = 0.7; e.click_hz = 190.0; e.was_mode = mode; e.sp = e.st[SPEED] * slow; e.pos = e.st[X]; e.err = 0.0 }
+    if e.was_mode != mode { e.click = 0.7 * e.v[sim.p.A_DECK]; e.click_hz = 190.0; e.was_mode = mode; e.sp = e.st[SPEED] * slow; e.pos = e.st[X]; e.err = 0.0 }
     let moving: f64 = if std.f64.abs(e.st[LOAD] - e.was_load) > 1e-5 { 1.0 } else { 0.0 }
     e.was_load = e.st[LOAD]
     // The tape's place follows the picture's, by its speed: never in jumps unless the tape was moved by hand.
@@ -385,7 +385,9 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
         m += (std.f64.sin(e.hum * TAU * 2.0) * 0.6 + std.f64.sin(e.hum * TAU * 4.0) * 0.3) * 0.0025 * power
         let g: f64 = std.f64.sin(e.hum * TAU)
         m += e.st[GAUSS] * e.v[sim.p.DEGAUSS] / 900.0 * (g * std.f64.abs(g) + 0.5 * std.f64.sin(e.hum * TAU * 2.0) + 0.2 * std.f64.sin(e.hum * TAU * 6.0)) * 0.5
-        // The deck: a drum 30 turns a second beating the air, belts and gears.
+        // The deck: a drum 30 turns a second beating the air, belts and gears. All of it can be hushed, apart from the rest of the room.
+        let room: f64 = m
+        m = 0.0
         let spin: f64 = if e.st[LOAD] > 0.02 { slow } else { 0.0 }
         e.n3 += (spin - e.n3) * 0.00003
         e.drum = wrap(e.drum + 29.97 * e.n3 * dt)
@@ -395,6 +397,9 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
         if run > 0.01 { m += (e.cap - 0.5) * 0.004 * std.num.min(run, 6.0) + e.n1 * 0.02 * std.num.min(run, 8.0) }
         e.moving += (moving - e.moving) * 0.0004
         m += e.moving * ((wrap(e.dim * 1.0) - 0.5) * 0.06 + std.f64.sin(e.dim * TAU * 7.0) * 0.03 + e.n2 * 0.05)
+        e.click *= 1.0 - 60.0 * dt
+        e.click_ph = wrap(e.click_ph + e.click_hz * dt)
+        m = room + m * e.v[sim.p.A_DECK] + e.click * e.click * (std.f64.sin(e.click_ph * TAU) + e.n2 * 1.5) * 0.35
         e.drill = wrap(e.drill + 260.0 * e.v[sim.p.I_DRILL] * 0.01 * dt)
         if e.v[sim.p.I_DRILL] > 0.0 { m += e.v[sim.p.I_DRILL] * 0.01 * ((e.drill - 0.5) * 0.12 + 0.08 * std.f64.sin(e.drill * TAU * 6.0) + 0.06 * e.n2) }
         if e.v[sim.p.I_DIMMER] > 1.0 && e.v[sim.p.I_DIMMER] < 99.0 { m += (if e.dim < 0.04 { 1.0 } else { 0.0 }) * 0.012 * std.f64.sin(3.14159 * e.v[sim.p.I_DIMMER] * 0.01) }
@@ -405,9 +410,6 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
             let bar: f64 = rt - 3.0 * std.f64.floor(rt / 3.0)
             if bar < 1.2 { m += std.f64.sin(TAU * wrap(rt * (if wrap(rt * 11.0) < 0.5 { 1480.0 } else { 1865.0 }))) * 0.05 * (if wrap(rt * 11.0) < 0.42 || wrap(rt * 11.0) > 0.5 && wrap(rt * 11.0) < 0.92 { 1.0 } else { 0.0 }) }
         }
-        e.click *= 1.0 - 60.0 * dt
-        e.click_ph = wrap(e.click_ph + e.click_hz * dt)
-        m += e.click * e.click * (std.f64.sin(e.click_ph * TAU) + e.n2 * 1.5) * 0.35
         let o: f64 = cone + m * mach * 1.6
         let wire: bool = e.st[WIRE] > 0.5
         let vl: f64 = e.v[sim.p.A_VOLUME] * 1.6

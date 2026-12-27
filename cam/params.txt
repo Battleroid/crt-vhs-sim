@@ -20,7 +20,7 @@ ccd_shutter|cam_ccd|Shutter|1/s|60|10000|60
 ccd_qe|cam_ccd|Light turned into charge|%|5|90|35
 ccd_well|cam_ccd|Charge a cell holds|ke|4|120|36
 ccd_read|cam_ccd|Readout noise|e|1|400|40
-ccd_dark|cam_ccd|Dark charge a field, at 25 C|e|0|400|12
+ccd_dark|cam_ccd|Dark charge a field, at 25 C|e|0|400|0
 ccd_temp|cam_ccd|Chip temperature|C|-10|90|38
 ccd_smear|cam_ccd|Smear into the columns|%|0|2|0.03
 # circuits
@@ -64,6 +64,13 @@ throw_v|cam_body|Throw|m/s|1|15|6
 throw_spin|cam_body|Spin of a throw|turns/s|0|6|1.2
 cam_bounce|cam_body|Bounciness||0|0.9|0.35
 cam_weak|cam_body|Damage from falls|%|0|300|60
+# seeing in the dark
+night|cam_night|Night vision||0|1|0|Off,On
+night_led|cam_night|Infrared lamp|W|0|6|0.8
+night_deg|cam_night|Width of its beam|deg|6|80|30
+night_slow|cam_night|Slow shutter||0|3|0|Off,2 fields,4 fields,8 fields
+night_tint|cam_night|Green added by its circuits|%|0|100|0
+night_cut|cam_night|Infrared the usual filter lets by|%|0|100|0.4
 # the recorder in the camera
 gyro_bw|cam_deck|Drum servo bandwidth|Hz|0.3|20|9
 gyro|cam_deck|Turning drags on the drum|%|0|400|100
@@ -96,4 +103,5 @@ mall_speed|mall|Music speed|%|40|130|88
 mall_soak|mall|Sound soaked up by the walls|%|2|80|11
 mall_hum|mall|Hum and air|dB|-40|20|0
 mall_water|mall|Fountain|dB|-60|20|0
+mall_haze|mall|Haze in the air|%/m|0|12|0
 mall_odd|mall|How strange it gets|%|0|100|40
