@@ -199,11 +199,19 @@ fn veil(p: vec2f) -> vec3f { let g = clamp(p * vec2f(f32(GW), f32(GH)) - 0.5, ve
 @compute @workgroup_size(8, 8) fn chip(@builtin(global_invocation_id) id: vec3u) {
   let W = u32(u[0].x); let H = u32(u[0].y); if (id.x >= W || id.y >= H) { return; } let i = id.y * W + id.x; seed = mixh(i ^ bitcast<u32>(u[1].y) ^ 0x5bd1e995u); let row = id.y * 2u + u32(u[0].w);
   let g = veil((vec2f(id.xy) + 0.5) / vec2f(f32(W), f32(H))) * u[18].w; let gm = 0.5 * (mosaic(g, id.x, row) + mosaic(g, id.x, row + 1u)); let hx = mixh(i * 31u + 7u); let hot = select(0.0, 40.0, (hx & 0xfffu) == 5u);
+  if (u[56].w > 0.5) { three(i, id.x, veil((vec2f(id.xy) + 0.5) / vec2f(f32(W), f32(H))) * u[18].w, hx, hot); return; }
   let nf = u[19].y; let hold = W * 300u + GW * GH + i; var got = film[i].w * (1.0 - u[18].w) + gm;
   if (nf > 1.5) { /* the chip is not emptied every field; in between, a memory repeats the last picture */ got += film[hold].x; if (u[19].z < 0.5) { film[hold].x = got; film[i].w = film[hold].y; return; } film[hold].x = 0.0; }
   var e = got * u[3].x; e = min(e, u[3].z * 1.0); e += aux[CO + id.x] * u[3].x * u[3].w; // what leaks into the columns on the way out
   let dk = u[4].x * nf * (0.6 + 0.8 * f32(hx >> 24u) / 255.0 + hot); e += dk; let q = gs(); e += q.x * sqrt(max(e, 0.0)) + q.y * u[3].y; e = min(e, u[3].z * 1.1) - u[4].x * nf;
   film[hold].y = e / u[3].z * 1.75; film[i].w = e / u[3].z * 1.75; // a full well comes out as white, before the gain
+}
+/// Three chips behind a prism: each cell has a color to itself, and all of the light of that color.
+fn three(i: u32, x: u32, g: vec3f, hx: u32, hot: f32) {
+  let nf = u[19].y; let W = u32(u[0].x); let hold = W * 600u + GW * GH + i; var got = film[i].rgb * (1.0 - u[18].w) + g;
+  if (nf > 1.5) { got += film[hold].rgb; if (u[19].z < 0.5) { let last = film[hold + W * 300u]; film[hold] = vec4f(got, 0.0); film[i] = last; return; } film[hold] = vec4f(0.0); }
+  let dk = u[4].x * nf * (0.6 + 0.8 * f32(hx >> 24u) / 255.0 + hot); let q = vec4f(gs(), gs()); let n = vec3f(gs(), q.w); var e = min(got * u[3].x * 1.75, vec3f(u[3].z)) + aux[CO + x] * u[3].x * u[3].w + dk; e += q.xyz * sqrt(max(e, vec3f(0))) + n * u[3].y; e = (min(e, vec3f(u[3].z * 1.1)) - dk) / u[3].z;
+  let v = vec4f(e, (e.r * 2.0 + e.g * 3.0 + e.b * 2.0) * 0.25); film[hold + W * 300u] = v; film[i] = v;
 }
 // ---------- The camera's circuits ----------
 fn px(x: i32, y: i32) -> f32 { let W = i32(u[0].x); let H = i32(u[0].y); return film[clamp(y, 0, H - 1) * W + clamp(x, 0, W - 1)].w; }
@@ -216,6 +224,7 @@ fn curve(v: f32) -> f32 { let kn = u[6].y; var x = max(v, 0.0); if (x > kn) { x 
   // What one cell and its neighbor hold makes 2R + 3G + 2B, the brightness. Their difference is 2B - G on one line and G - 2R on the next.
   let Y = yl(x, y) * 4.0 / 7.0; let c0 = cd(x, y) * 2.0; let c1 = cd(x, y - 1) + cd(x, y + 1); let blue = (y & 1) == 0; let B2 = select(c1, c0, blue); let R2 = -select(c0, c1, blue);
   let G = max((Y * 7.0 - R2 - B2) / 5.0, 0.0); var rgb = vec3f((R2 + G) * 0.5, G, (B2 + G) * 0.5) * vec3f(u[5].x, 1.0, u[5].y) * gain;
+  if (u[56].w > 0.5) { rgb = film[y * i32(W) + x].rgb * vec3f(u[5].x, 1.0, u[5].y) * gain; }
   let hi = max(smoothstep(0.75, 1.0, Y * gain), smoothstep(0.7, 0.92, Y)); let yy = dot(rgb, vec3f(0.299, 0.587, 0.114)); rgb = mix(vec3f(yy), rgb, u[5].w * (1.0 - hi)); // past white the colors cannot be told, so they are let go
   let bw = Y * gain; rgb += bw - yy; if (u[19].x > 0.5) { rgb = vec3f(bw) * mix(vec3f(1), vec3f(0.42, 1.2, 0.5), u[22].y); } // fine detail comes from the brightness alone
   let dh = yl(x, y) * 2.0 - yl(x - 2, y) - yl(x + 2, y); let dv = yl(x, y) * 2.0 - yl(x, y - 1) - yl(x, y + 1); var d = (dh + dv) * 4.0 / 7.0 * gain; d = sign(d) * max(abs(d) - 0.012, 0.0); // sharpening, that leaves noise be

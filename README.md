@@ -67,9 +67,19 @@ You have weight: each step drops into the knees, starts and stops take a stride,
 | C, Space | Crouch, jump | B | See it on the bench |
 | X | Shake it | N, R | Fresh battery, repair |
 | I | Night vision | H | Motor noise on or off |
+| L | Fade out or in (digital) | P | Take a still (digital) |
 | | | Tab | All its settings |
 
-The settings cover the person, lens, chip, circuits, battery, recorder, microphone, and place, and there are ten ready-made walks. The date in the picture uses a plain system font. To use your own, save it as `web/fonts/stamp.ttf`, which Git ignores. The picture above uses [Analog Mono](https://gleeson.itch.io/analog-mono) by Andrew Gleeson.
+The settings cover the person, lens, chip, circuits, battery, recorder, microphone, and place, and there are eighteen ready-made walks. The date in the picture uses a plain system font. To use your own, save it as `web/fonts/stamp.ttf`, which Git ignores. The picture above uses [Analog Mono](https://gleeson.itch.io/analog-mono) by Andrew Gleeson.
+
+**A digital camcorder** is in the same list of walks, in eight kinds: an ordinary one of about 2000, one with three chips, a small cheap one, and others in the dark, with dirty heads, or with an effect on. The picture becomes numbers, is packed five to one as DV did it, and goes on a tape in 10 tracks a frame. A signal too weak to read leaves blocks of the last picture standing. A dirty head freezes every other band.
+
+![Four frames from digital camcorders: the camera's own screen, a frame from the tape, a dirty head, and night vision in green](docs/images/digital.jpg)
+
+- **Watch the camera's own screen** to see its dots, its battery, its time code, and its zoom bar. None of that is recorded.
+- **Zoom past the end of the lens** and digital zoom takes over.
+- **Add an effect:** eight for the picture, five that remember an earlier picture, and four ways to fade.
+- **Watch the tape** and the camcorder is plugged into the deck at the bench. Press Record there to copy it to VHS.
 
 **Night vision** moves the filter that keeps infrared out of the chip aside and lights an infrared lamp. The picture is black and white, because the dyes that make colors do not stop infrared. Leaves turn white, and eyes shine. A slider adds the green that some makers put in on purpose.
 

@@ -53,7 +53,7 @@ pub struct World {
     pos: V, mv: V, ax: Axes, w: V, held: u64, grip: f64, rest: f64, tr: [f64; 9], shake: f64
     slow_ax: Axes
     // Motors and meters.
-    mm: f64, diop: f64, stop: f64, gain: f64, wr: f64, wb: f64, af_dir: f64, af_best: f64, af_step: f64, af_last: f64, af_wait: f64
+    mm: f64, dig: f64, diop: f64, stop: f64, gain: f64, wr: f64, wb: f64, af_dir: f64, af_best: f64, af_step: f64, af_last: f64, af_wait: f64
     // Power.
     volt: f64, open: f64, dead: f64, low: f64, amps: f64, hurt: V, ph: f64
     // Drum and tape.
@@ -76,7 +76,7 @@ pub fn open(seed: u64, place: u64) -> World {
         knee: 0.0, knee_v: 0.0, lean: 0.0, lean_v: 0.0, bank: 0.0, bank_v: 0.0, air: 0.0, tired: 0.0, stride: 0.7, sure: 1.0, going: 0.0
         pos: v(sx, 1.62, sz), mv: v(0.0, 0.0, 0.0), ax: aim(sy, -0.03, 0.0), w: v(0.0, 0.0, 0.0), held: 1, grip: 1.0, rest: 0.0, tr: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], shake: 0.0
         slow_ax: aim(sy, -0.03, 0.0)
-        mm: 4.6, diop: 0.3, stop: 2.0, gain: 1.0, wr: 1.0, wb: 1.0, af_dir: 1.0, af_best: 0.0, af_step: 1.0, af_last: 0.0, af_wait: 0.0
+        mm: 4.6, dig: 1.0, diop: 0.3, stop: 2.0, gain: 1.0, wr: 1.0, wb: 1.0, af_dir: 1.0, af_best: 0.0, af_step: 1.0, af_last: 0.0, af_wait: 0.0
         volt: 6.5, open: 0.0, dead: 0.0, low: 0.0, amps: 1.0, hurt: v(0.0, 0.0, 0.0), ph: 0.0
         dt_us: 0.0, dv: 0.0, lift: 0.0, lift_v: 0.0, wow: 0.0, w_last: 0.0
         lvl: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], lvl_t: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], bad: [1.0, 0.0, 0.0, 0.0], him: v(0.0, 0.0, -30.0), him_yaw: 0.0, him_on: false, see: false, unseen: 0.0, seen: 0.0, his: v(0.0, 0.0, 0.0), his_step: 0.0, his_t: 0.0, his_loud: 0.0, taken: 0.0, sag: 0.0, sag_to: 0.0, sag_t: 0.0, him_v: 0.0, him_vt: 0.0, him_face: 0.0
@@ -491,7 +491,7 @@ pub fn field(mut w: World, i: [f64]) {
         let open: f64 = expo - left
         let kp: f64 = open / expo * 7.0
         if kp >= hop && hop < 7.5 && kp >= -0.001 {
-            let sh: Axes = if p(w, cam.p.STEADY) > 0.5 { steadied(w) } else { w.ax }
+            let sh: Axes = if p(w, cam.p.STEADY) == 1.0 { steadied(w) } else { w.ax }
             for q in hop.to_u64()..std.num.min(std.f64.floor(kp + 0.0001).to_u64() + 1, 8) {
                 put(mut w, 24 + q * 4, w.pos.x, w.pos.y, w.pos.z, 0.0)
                 put(mut w, 25 + q * 4, sh.r.x, sh.r.y, sh.r.z, 0.0)
@@ -516,7 +516,7 @@ pub fn field(mut w: World, i: [f64]) {
     let charge: f64 = p(w, cam.p.BAT_CHARGE) * 0.01
     let emf: f64 = 5.0 + 1.35 * std.f64.pow(charge, 0.35) + 0.35 * charge - 0.7 * std.f64.exp(-charge * 30.0)
     let zoom: f64 = if w.dead > 0.0 { 0.0 } else { i[6] }
-    let watts: f64 = if w.dead > 0.0 { 0.4 } else { 5.6 + (if lampon { p(w, cam.p.LAMP_W) } else { 0.0 }) + (if p(w, cam.p.NIGHT) > 0.5 { p(w, cam.p.NIGHT_LED) * 1.3 } else { 0.0 }) + std.f64.abs(zoom) * 1.3 + (if w.af_step > 0.1 { 0.5 } else { 0.0 }) }
+    let watts: f64 = if w.dead > 0.0 { 0.4 } else { p(w, cam.p.CAM_WATTS) + (if lampon { p(w, cam.p.LAMP_W) } else { 0.0 }) + (if p(w, cam.p.NIGHT) > 0.5 { p(w, cam.p.NIGHT_LED) * 1.3 } else { 0.0 }) + std.f64.abs(zoom) * 1.3 + (if w.af_step > 0.1 { 0.5 } else { 0.0 }) }
     if peak > p(w, cam.p.BAT_BOUNCE) { w.open = std.num.min(w.open + 0.004 * peak / p(w, cam.p.BAT_BOUNCE), 0.12) }
     let r: f64 = p(w, cam.p.BAT_R) * (1.0 + 1.5 * std.f64.exp(-charge * 12.0)) + p(w, cam.p.BAT_CONTACT)
     let cap: f64 = p(w, cam.p.PSU_CAP) * 1e-6
@@ -537,8 +537,16 @@ pub fn field(mut w: World, i: [f64]) {
     if i[21] > 0.5 { w.v[cam.p.BAT_CHARGE] = 100.0; w.dead = 0.6 }
     let sup: f64 = if w.dead > 0.0 { 0.0 } else { std.num.clamp((lowest - 3.9) / 0.9, 0.0, 1.0) }
     // ---------- Zoom, iris, gain, white, focus ----------
+    let longest: f64 = p(w, cam.p.LENS_MOST)
     if std.f64.abs(w.v[cam.p.LENS_MM] - w.mm) > 0.001 && zoom == 0.0 { w.mm += std.num.clamp(w.v[cam.p.LENS_MM] - w.mm, -40.0 * dt, 40.0 * dt) }
-    if zoom != 0.0 { w.mm = std.num.clamp(w.mm * std.f64.pow(p(w, cam.p.ZOOM_SPEED), zoom * dt), 4.0, 60.0); w.v[cam.p.LENS_MM] = w.mm }
+    w.mm = std.num.min(w.mm, longest)
+    let more: f64 = std.f64.pow(p(w, cam.p.ZOOM_SPEED), zoom * dt)
+    w.dig = std.num.min(w.dig, p(w, cam.p.DIG_ZOOM))
+    if zoom != 0.0 {
+        // Past the end of the lens, digital zoom takes a smaller part of the chip. Coming back, that goes first.
+        if zoom > 0.0 && w.mm >= longest - 0.001 || zoom < 0.0 && w.dig > 1.0 { w.dig = std.num.clamp(w.dig * more, 1.0, p(w, cam.p.DIG_ZOOM)) } else { w.mm = std.num.clamp(w.mm * more, 4.0, longest) }
+        w.v[cam.p.LENS_MM] = w.mm
+    }
     let wide: f64 = p(w, cam.p.LENS_F) * (1.0 + (w.mm - 4.0) * 0.012)
     let iris: f64 = p(w, cam.p.LENS_STOP)
     if i[17] > 0.5 && w.dead <= 0.0 {
@@ -588,7 +596,7 @@ pub fn field(mut w: World, i: [f64]) {
     // ---------- For the shaders ----------
     let rows: f64 = i[19]
     let wa: f64 = if p(w, cam.p.LENS_WIDE) > 0.5 { 0.66 } else { 1.0 }
-    let tx: f64 = 2.4 / (w.mm * wa) * (if p(w, cam.p.STEADY) > 0.5 { 0.88 } else { 1.0 })
+    let tx: f64 = 2.4 / (w.mm * wa) * (if p(w, cam.p.STEADY) == 1.0 { 0.88 } else { 1.0 })
     put(mut w, 0, 768.0, rows * 0.5, rows, (w.n % 2).to_f64())
     put(mut w, 1, i[20], (w.n % 1000003).to_f64() + 1.0, tx, tx * 0.75)
     put(mut w, 2, 1.0 / std.num.max(w.diop, 0.012), w.mm * 0.001 / stop * 0.5, p(w, cam.p.LENS_DIST) * 0.01, p(w, cam.p.LENS_VIG) * 0.0064)
@@ -618,7 +626,7 @@ pub fn field(mut w: World, i: [f64]) {
     put(mut w, 21, if w.him_on { 1.0 } else { 0.0 }, 0.0, w.t % 1000.0, tall)
     // The filter that keeps infrared out swings aside, and two small lamps nobody can see come on. A slow shutter lets the chip gather for several fields.
     let ng: bool = p(w, cam.p.NIGHT) > 0.5
-    let nf: u64 = if ng { 1u64 << p(w, cam.p.NIGHT_SLOW).to_u64() } else { 1u64 }
+    let nf: u64 = 1u64 << std.num.max(p(w, cam.p.CCD_SLOW), if ng { p(w, cam.p.NIGHT_SLOW) } else { 0.0 }).to_u64()
     let z: u64 = here(w, w.at)
     w.zone = z
     w.irs += (cr[std.num.min(z, 7) * 4 + 3] - w.irs) * 0.05
@@ -626,6 +634,13 @@ pub fn field(mut w: World, i: [f64]) {
     put(mut w, 22, w.irs, if ng { p(w, cam.p.NIGHT_TINT) * 0.01 } else { 0.0 }, if ng { 1.0 } else { p(w, cam.p.NIGHT_CUT) * 0.01 }, sup)
     let ti: f64 = p(w, cam.p.LENS_TILT) * 0.01
     put(mut w, 23, std.num.clamp(w.hurt.x + ti * 0.9, -0.95, 0.95), std.num.clamp(w.hurt.y - ti * 0.5, -0.95, 0.95), p(w, cam.p.MALL_HAZE) * 0.01, if w.mall.kind == 1 { 1.0 } else { 0.0 })
+    // For a digital recorder: digital zoom, how far the electronic steady shot moves the picture, and the kind of chip.
+    let ed: V = sub(w.slow_ax.f, w.ax.f)
+    let on: bool = p(w, cam.p.STEADY) == 2.0
+    let far: f64 = 0.5 / tx
+    let sx: f64 = if on { std.num.clamp(dot(ed, w.ax.r) * far, -0.06, 0.06) } else { 0.0 }
+    let sy: f64 = if on { std.num.clamp(-dot(ed, w.ax.u) * far / 0.75, -0.06, 0.06) } else { 0.0 }
+    put(mut w, 56, w.dig * (if on { 1.136 } else { 1.0 }), sx, sy, p(w, cam.p.CCD_KIND))
     tell(mut w, foot, blow, zoom, dt)
     w.n += 1
 }
@@ -767,11 +782,11 @@ fn tell(mut w: World, foot: f64, blow: f64, zoom: f64, dt: f64) {
 }
 /// For the page: 0 to 2 where, 3 held, 4 focal length, 5 stop, 6 gain in dB, 7 focus in m, 8 volts, 9 charge, 10 low, 11 dead, 12 g just now, 13 drum's error in us,
 /// 14 whether he is there and 15 to 17 where, 18 how long unseen, 19 speed, 20 yaw, 21 dark, 22 picked up by somebody, 23 standing still for,
-/// 24 on the floor for, 25 times round, 26 whether he is in the picture and 27 for how long, 28 how far he is, 29 the group of lights here, 30 in the water.
+/// 24 on the floor for, 25 times round, 26 whether he is in the picture and 27 for how long, 28 how far he is, 29 the group of lights here, 30 in the water, 31 digital zoom, 32 how far the lens is zoomed, from 0 to 1.
 pub fn look(w: World, mut o: [f64]) {
     let g: f64 = 0.0
     for k in 0..SUB { g = std.num.max(g, std.f64.abs(w.acc[k].to_f64())) }
-    let a: [f64; 31] = [w.pos.x, w.pos.y, w.pos.z, w.held.to_f64(), w.mm, w.stop, 8.686 * std.f64.ln(w.gain), 1.0 / std.num.max(w.diop, 0.012), w.volt, w.v[cam.p.BAT_CHARGE], w.low, w.dead, g, w.dt_us, if w.him_on { 1.0 } else { 0.0 }, w.him.x, w.him.y, w.him.z, w.unseen, len(w.mv), w.yaw, if w.lvl[std.num.min(w.zone, 7)] < 0.3 { 1.0 } else { 0.0 }, w.taken, w.still, if w.held == 0 && w.taken == 0.0 { w.rest } else { 0.0 }, w.loops.to_f64(), if w.see { 1.0 } else { 0.0 }, w.seen, len(sub(w.him, w.pos)), w.zone.to_f64(), if w.wet { 1.0 } else { 0.0 }]
-    for k in 0..std.num.min(o.len(), 31) { o[k] = a[k] }
+    let a: [f64; 33] = [w.pos.x, w.pos.y, w.pos.z, w.held.to_f64(), w.mm, w.stop, 8.686 * std.f64.ln(w.gain), 1.0 / std.num.max(w.diop, 0.012), w.volt, w.v[cam.p.BAT_CHARGE], w.low, w.dead, g, w.dt_us, if w.him_on { 1.0 } else { 0.0 }, w.him.x, w.him.y, w.him.z, w.unseen, len(w.mv), w.yaw, if w.lvl[std.num.min(w.zone, 7)] < 0.3 { 1.0 } else { 0.0 }, w.taken, w.still, if w.held == 0 && w.taken == 0.0 { w.rest } else { 0.0 }, w.loops.to_f64(), if w.see { 1.0 } else { 0.0 }, w.seen, len(sub(w.him, w.pos)), w.zone.to_f64(), if w.wet { 1.0 } else { 0.0 }, w.dig, std.f64.ln(w.mm / 4.0) / std.f64.ln(p(w, cam.p.LENS_MOST) / 4.0)]
+    for k in 0..std.num.min(o.len(), 33) { o[k] = a[k] }
 }
 pub fn mend(mut w: World) { w.hurt = v(0.0, 0.0, 0.0) }

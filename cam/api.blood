@@ -71,3 +71,16 @@ namespace cam.api
     std.hot.box_put<cam.mic.Mic>(h, move m)
     g
 }
+
+// ---------- The digital recorder's sound ----------
+@export("cam_dv_open") pub fn cam_dv_open(sr: f64) -> u64 { std.hot.box_new<cam.dv.Dv>(cam.dv.open(sr)) }
+@export("cam_dv_tell") pub fn cam_dv_tell(h: u64, v: [f64]) {
+    let d: cam.dv.Dv = std.hot.box_take<cam.dv.Dv>(h)
+    cam.dv.tell(mut d, v)
+    std.hot.box_put<cam.dv.Dv>(h, move d)
+}
+@export("cam_dv_run") pub fn cam_dv_run(h: u64, inp: [f32], mut out: [f32]) {
+    let d: cam.dv.Dv = std.hot.box_take<cam.dv.Dv>(h)
+    cam.dv.run(mut d, inp, mut out)
+    std.hot.box_put<cam.dv.Dv>(h, move d)
+}

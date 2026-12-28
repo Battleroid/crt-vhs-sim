@@ -9,11 +9,13 @@ af_mode|cam_lens|Focus||0|1|0|Automatic,By hand
 focus_m|cam_lens|Distance, by hand|m|0.2|40|4
 af_speed|cam_lens|Focus motor speed|1/m/s|0.05|10|1.4
 zoom_speed|cam_lens|Zoom motor speed|x/s|0.2|6|1.6
+lens_most|cam_lens|Longest focal length|mm|8|60|60
+dig_zoom|cam_lens|Digital zoom, up to|x|1|60|1
 lens_veil|cam_lens|Light scattered in the glass|%|0|30|2
 lens_dist|cam_lens|Barrel distortion|%|-10|30|5
 lens_vig|cam_lens|Darker corners|%|0|90|25
 lens_tilt|cam_lens|Lens knocked crooked|%|0|100|0
-steady|cam_lens|Steady shot||0|1|0|Off,On
+steady|cam_lens|Steady shot||0|2|0|Off,Moving glass,Electronic
 steady_hz|cam_lens|Steady shot works above|Hz|0.2|10|1
 # chip
 ccd_shutter|cam_ccd|Shutter|1/s|60|10000|60
@@ -23,6 +25,8 @@ ccd_read|cam_ccd|Readout noise|e|1|400|40
 ccd_dark|cam_ccd|Dark charge a field, at 25 C|e|0|400|0
 ccd_temp|cam_ccd|Chip temperature|C|-10|90|38
 ccd_smear|cam_ccd|Smear into the columns|%|0|2|0.03
+ccd_kind|cam_ccd|Chips||0|1|0|One with colored cells,Three behind a prism
+ccd_slow|cam_ccd|Slow shutter||0|3|0|Off,1/30 s,1/15 s,1/8 s
 # circuits
 ae_level|cam_circuits|Brightness it aims for|%|10|90|54
 ae_speed|cam_circuits|Iris motor speed|stops/s|0.2|20|3.5
@@ -45,6 +49,7 @@ bat_bounce|cam_power|Contacts let go at|g|2|200|28
 psu_cap|cam_power|Supply capacitor|uF|100|22000|3300
 psu_ripple|cam_power|Converter ripple|mV|0|80|1
 psu_khz|cam_power|Converter frequency|kHz|16|400|62
+cam_watts|cam_power|Power for the rest of it|W|1|12|5.6
 lamp|cam_power|Lamp on the camera||0|1|0|Off,On
 lamp_w|cam_power|Lamp power|W|1|30|10
 # hands
@@ -72,12 +77,39 @@ night_slow|cam_night|Slow shutter||0|3|0|Off,2 fields,4 fields,8 fields
 night_tint|cam_night|Green added by its circuits|%|0|100|0
 night_cut|cam_night|Infrared the usual filter lets by|%|0|100|0.4
 # the recorder in the camera
+rec_dv|cam_deck|Recorder||0|1|0|Analog,Digital (DV)
 gyro_bw|cam_deck|Drum servo bandwidth|Hz|0.3|20|9
 gyro|cam_deck|Turning drags on the drum|%|0|400|100
 drum_rate|cam_deck|Drum turns|1/s|20|60|45
 shock_lift|cam_deck|Tape jumps off the head|um/g|0|1|0.05
 shock_hz|cam_deck|Tape rings at|Hz|20|600|110
 wow_shake|cam_deck|Shaking pulls the tape|%|0|400|100
+# the digital recorder
+dv_lp|cam_dv|Recording speed||0|1|0|SP,LP
+dv_snr|cam_dv|Signal over noise|dB|4|40|20
+dv_track|cam_dv|Heads off their track|um|0|10|0
+dv_clog_a|cam_dv|Dirt on head A|um|0|2|0
+dv_clog_b|cam_dv|Dirt on head B|um|0|2|0
+dv_dust|cam_dv|Dirt on the tape|/cm2|0|40|0
+dv_dust_h|cam_dv|How far it lifts the tape|um|0|4|1
+dv_dust_r|cam_dv|Size of each speck|mm|0.02|4|0.8
+dv_fix|cam_dv|Error correction||0|1|1|Off,On
+dv_hide|cam_dv|Blocks it cannot read||0|1|1|Shown as they come,Left from the last picture
+dv_sound|cam_dv|Sound||0|1|0|16 bits at 48 kHz,12 bits at 32 kHz
+dv_weave|cam_dv|Fields, with no TV||0|1|1|One at a time,Both at once
+# what the camera does to its picture
+fx_pic|cam_fx|Picture effect||0|8|0|Off,Negative,Sepia,Black and white,Solarize,Slim,Stretch,Pastel,Mosaic
+fx_dig|cam_fx|Digital effect||0|5|0|Off,Still,Flash motion,Luminance key,Trail,Old movie
+fx_amt|cam_fx|Strength of the digital effect|%|0|100|60
+fx_fade|cam_fx|Fader||0|3|0|Black,Mosaic,Monotone,Dots
+fx_time|cam_fx|A fade takes|s|0.3|10|2.5
+# the screen on its side
+lcd_w|cam_lcd|Dots across||240|800|560
+lcd_h|cam_lcd|Rows of dots||120|240|220
+lcd_lag|cam_lcd|The liquid crystal lags|ms|0|200|25
+lcd_light|cam_lcd|Backlight|%|0|150|100
+lcd_leak|cam_lcd|Light that gets through black|%|0|10|1.2
+lcd_info|cam_lcd|Signs on the screen||0|1|1|Off,On
 # microphone
 mic_kind|cam_mic|Microphone||0|1|1|Mono,Stereo
 mic_width|cam_mic|Angle between the capsules|deg|0|180|110
