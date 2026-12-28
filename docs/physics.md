@@ -38,7 +38,22 @@ The camcorder comes before all of this. Its recorder and tape are the ones above
 | Strange things | `web/strange.txt` says when; the simulation says how it looks and sounds | `web/strange.js` |
 | Camera circuits | Color from the difference of neighbors, one color difference a line; white balance, knee, gamma, sharpening, converter ripple | `mall.wgsl` |
 | Motors | Iris then gain, white balance, and a focus that climbs toward sharper, all from what the chip saw a few fields ago | `cam/world.blood` |
+| Three chips | A prism gives each color a chip of its own, so no color has to be worked out from neighbors | `mall.wgsl` |
 | Microphone | Every loudspeaker with its own delay, floor reflection, air loss, and walls in between; a reverberant field from Sabine's formula; two cardioid capsules; handling, wind, and motor noise; clipping and automatic level | `cam/mic.blood` |
+
+A digital camcorder has another recorder and tape. Its picture reaches the bench by wire, through the stopped deck.
+
+| Stage | What is computed | Where |
+|---|---|---|
+| Numbers | 720 across, 8 bits, brightness from 16 to 235 with room above. Color for every fourth place across in NTSC, for every second across and down in PAL | `web/wgsl/dv.wgsl` |
+| Digital zoom, electronic steady shot | A part of the chip's picture, spread over the whole. Only as sharp as the part was | `grab` in `dv.wgsl`, `cam/world.blood` |
+| Compression | DV as in SMPTE 314M, bit for bit: blocks taken whole or as two fields, weights, four classes, 16 step numbers, variable-length codes, and three passes that share the room of five macroblocks from five places | `dv.wgsl`, `web/dv.js` |
+| Tape | 149 sync blocks a track, each as strong as the head's distance let it be when it was written. Too far off, and the old recording stays | `lay` in `dv.wgsl` |
+| Reading | Head distance, dirt, track width, and tracking give a signal, the signal gives a chance for each bit, and lots are drawn for every byte, anew each time it plays | `readout` in `dv.wgsl` |
+| Correction | Up to 4 wrong bytes in a sync block of 85, then up to 11 missing blocks in a track. A block with more than 4 is mended into something else once in 2,150: C(85,4) x 255^4 of the 256^8 checks. Under the noise nothing is read at all | `readout`, `mend` |
+| What is left | A macroblock that cannot be read stays as it was in the picture before. Its four partners lose only what they had stored with it | `unpack` in `dv.wgsl` |
+| Sound | 16 bits at 48 kHz, or 12 bits with growing steps at 32 kHz. Neighboring samples lie on different tracks, so a lost track leaves every fifth or sixth to be guessed | `cam/dv.blood`, `web/digital.js` |
+| Screen on the camera | Rows of single-colored dots, every other row shifted, with the liquid crystal's lag | `dots` in `dv.wgsl`, `web/dv.js` |
 
 ## Numbers and their sources
 
@@ -53,7 +68,14 @@ The camcorder comes before all of this. Its recorder and tape are the ones above
 | One-color phosphors | P3 peaks at 602 nm and lasts about 13 ms. P11 peaks at 460 nm and lasts under 1 ms. P39 peaks at 525 nm and lasts long | [Phosphor table](https://en.wikipedia.org/wiki/Phosphor#Standard_phosphor_types). Their exact screen colors, brightness, and P39's 0.13 s tail are estimates |
 | Red and green phosphor decay to 10% | about 850 µs and 35 µs | [AST phosphor table](https://www-group.slac.stanford.edu/tf/nlcta/PEP-LER/AST%20-%20Phosphors.htm). Published tables disagree, so take these as approximate |
 
-Not confirmed by a source I could read, and set from general knowledge: track pitch (58, 29, and 19.3 µm), the 6 degree azimuth, coating coercivity and thickness, gun and yoke geometry, how much of the mask's warming its springs take up (nine tenths), slow phosphor tails, sync timings, the levels of each interference source, and the Hi-Fi details. Everything about the camcorder and its mall is from general knowledge too: chip, lens, battery, drum, gait, and sound levels. The sound model works at baseband, so the Hi-Fi carriers' own frequencies never enter it.
+| DV compression | Weights, classes, steps, codes, block order | [SMPTE 314M](https://pub.smpte.org/doc/st314/20050905-pub/st0314-2005_stable2013.pdf) and [ITU-R BT.1618](https://www.itu.int/dms_pubrec/itu-r/rec/bt/R-REC-BT.1618-1-201103-W!!PDF-E.pdf). Checked against ffmpeg's decoder |
+| DV track | 134,975 bits, sync blocks of 90 bytes with 85 of data and mending, 41.85 Mb/s | [SMPTE 306M](https://pub.smpte.org/pub/st306/st0306-2002_stable2007.pdf), whose tape is laid out like DV's |
+| DV tape | 18.81 mm/s, tracks 10 µm wide in SP and 6.7 in LP, 21.7 mm drum at 9,000 turns a minute | [Adam Wilt](https://adamwilt.com/DV-tech.html), [Wikipedia](https://en.wikipedia.org/wiki/DV_(video_format)) |
+| What a dirty head looks like | Frozen bands, 10 in NTSC and 12 in PAL, then scattered blocks as it clears | [Adam Wilt](https://www.adamwilt.com/pix-defects.html), [DVRescue](https://mipops.github.io/dvrescue/sections/artifacts.html) |
+| A camcorder of 2002 | 400,000 dots of the chip used, f/1.7, 10x zoom and 100x digital, screen of 123,200 dots, 3.3 W | [Sony's figures](https://www.sony.co.uk/electronics/support/camcorders-tape-camcorders/dcr-trv12e/specifications) |
+| Effects | Their names and what they do | [A manual of 2001](https://www.evl.uic.edu/xevious/av/manual/SONY_DCRPC120BTUM_small.pdf) |
+
+Not confirmed by a source I could read, and set from general knowledge: track pitch (58, 29, and 19.3 µm), the 6 degree azimuth, coating coercivity and thickness, gun and yoke geometry, how much of the mask's warming its springs take up (nine tenths), slow phosphor tails, sync timings, the levels of each interference source, and the Hi-Fi details. Everything about the camcorder and its mall is from general knowledge too: chip, lens, battery, drum, gait, and sound levels. So are DV's signal over noise, its 0.97 µm of spacing loss, how samples are spread over tracks, and the chance of 1 in 24 that a hopeless sync block is mended into something wrong. The sound model works at baseband, so the Hi-Fi carriers' own frequencies never enter it.
 
 ## Measured
 
@@ -69,7 +91,8 @@ Run these from the project folder. Each prints what it expected and what it got.
 | `node tests/hands.mjs` | Knobs, plugs, magnets, sound, video files, saving, eject |
 | `node tests/easy.mjs` | The plain controls, a video put on the tape, copying, pausing, typing on the toy computer, phosphor colors and fading, bars from a call |
 | `node tests/save.mjs` | A saved video has every field, with picture and sound within 0.08 seconds of the original: from a tape copy shorter than the video, in PAL, and with no tape. With the deck noise off, it has none. Needs ffmpeg |
-| `node tests/walk.mjs` | A step lifts the head 6 cm, 1.8 steps a second, and 2.7 running. A quick swing makes the drum 300 µs late, and not at all without its inertia. Thrown, it lands, loses power, and can be picked up. Sounds change sides when you turn. All 94 settings do something. Every line of `strange.txt` can be read and does what it says, nobody moves while in the picture, and the dream's doors lead where they should. In total darkness, infrared lifts the picture from 8 to 78 of 255 |
+| `node tests/walk.mjs` | A step lifts the head 6 cm, 1.8 steps a second, and 2.7 running. A quick swing makes the drum 300 µs late, and not at all without its inertia. Thrown, it lands, loses power, and can be picked up. Sounds change sides when you turn. All 100 of the settings that act in the simulation do something. A digital camcorder records, shows its own screen, zooms past its lens, and plays its tape at the bench. Every line of `strange.txt` can be read and does what it says, nobody moves while in the picture, and the dream's doors lead where they should. In total darkness, infrared lifts the picture from 8 to 78 of 255 |
+| `node tests/dv.mjs` | The digital recorder. ffmpeg reads what is on its tape and gets the same picture to within 1 of 255, in NTSC and PAL. A dirty head freezes every other one of ten bands. The tape is whole at 17 dB and in ruins at 12, and LP breaks up sooner. Needs ffmpeg |
 | `node tests/rope.mjs` | Cables come to rest and stay there |
 | `node tests/look_all.mjs` | Every setup's look can be exported |
 | `node tests/look_compare.mjs "setup" out.png` | A picture on the simulated screen beside the same one through its exported look |
@@ -90,6 +113,9 @@ Run these from the project folder. Each prints what it expected and what it got.
 - **Tape copies** go straight from one deck to the other, with no cable between. Both decks have the same settings and share one drum, so their wobble is the same, and each copy is 0.1 seconds shorter. The linear sound is brought back to its level at the usual bias.
 - **Saved videos** show the screen straight on, at 1440 by 1080, one picture for each field. A video longer than the tape goes through in pieces, so the tape's marks come around again with each. Sound is left out past ten minutes.
 - **The camcorder's drum.** Past 150 µs late its servo is taken to slip to the next pulse, so the picture jumps instead of losing its tracks altogether. The tape in the camera is never pulled off its track by a knock, only off the head.
+- **DV's error correction** is counted, not solved: which bytes are wrong is drawn by lot, and what the code can mend is mended. Its 24-25 modulation and tracking tones are left out.
+- **The digital recorder writes a frame at once,** while a real one writes its tracks a frame later. A knock therefore hits the picture of its own moment.
+- **The digital tape** is as long as the bench's and is lost with the page too. MiniDV and Digital8 record the same numbers; only DV's track sizes are modeled. MicroMV and DVD camcorders, which used MPEG-2, are not.
 - **Infrared** is one band. How much of it each paint returns is estimated from its color, its bounces use the visible colors, and it is focused like visible light.
 - **Walking** is a cycle shaped to look like a person's, on springs that are solved. No muscles are simulated.
 - **The mall** keeps its light at points 20 cm to a meter apart, so small shadows are soft. A mirror shows one reflection, and rough metal none. Walls between you and a sound dull it, but it does not bend around corners.

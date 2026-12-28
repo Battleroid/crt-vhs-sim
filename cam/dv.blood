@@ -1,0 +1,89 @@
+namespace cam.dv
+// The sound of a digital camcorder: samples as numbers, laid over the tracks of a frame, and what is made of them when some cannot be read.
+
+const TAU: f64 = 6.283185307179586
+
+pub struct Dv {
+    sr: f64, few: bool, tracks: u64
+    // Low-pass before the numbers are made and after, two channels of three stages of two.
+    a: Vec<f64>, b: Vec<f64>
+    ph: f64, n: u64, was: [f64; 2]
+    // The last three samples of each channel and whether each could be read.
+    s: Vec<f64>, good: Vec<bool>
+    lost: Vec<bool>, mute: [f64; 2]
+}
+pub fn open(sr: f64) -> Dv {
+    Dv { sr: sr, few: false, tracks: 10, a: Vec.filled<f64>(12, 0.0), b: Vec.filled<f64>(12, 0.0), ph: 0.0, n: 0, was: [0.0, 0.0], s: Vec.filled<f64>(6, 0.0), good: Vec.filled<bool>(6, true), lost: Vec.filled<bool>(12, false), mute: [1.0, 1.0] }
+}
+/// `v`: 0 whether it is 12 bits at 32 kHz, 1 tracks in a frame, 2 to 13 whether each track's sound is lost.
+pub fn tell(mut d: Dv, v: [f64]) {
+    d.few = v[0] > 0.5
+    d.tracks = v[1].to_u64()
+    for i in 0..12u64 { d.lost[i] = v[2 + i] > 0.5 }
+}
+/// Rounds to 16 bits, or to 12 whose steps grow with loudness (IEC 61834: seven ranges, each with steps twice the last).
+pub fn round(x: f64, few: bool) -> f64 {
+    let v: f64 = std.num.clamp(std.f64.floor(x * 32767.0 + 0.5), -32767.0, 32767.0)
+    if !few { return v / 32767.0 }
+    let m: f64 = std.f64.abs(v)
+    let step: f64 = 1.0
+    let top: f64 = 512.0
+    for _i in 0..6u64 { if m >= top { step *= 2.0; top *= 2.0 } }
+    let r: f64 = std.f64.floor(m / step + 0.5) * step
+    (if v < 0.0 { -r } else { r }) / 32767.0
+}
+/// Which of a channel's own tracks sample n is on: neighbors never share one.
+pub fn track(n: u64, of: u64) -> u64 { (n / 3 + 2 * (n % 3)) % of }
+fn low(mut z: Vec<f64>, c: u64, x0: f64, k: f64) -> f64 {
+    let q: [f64; 3] = [0.518, 0.707, 1.932]
+    let x: f64 = x0
+    for i in 0..3u64 {
+        let o: u64 = c * 6 + i * 2
+        let g: f64 = 1.0 / (1.0 + k * (k + 1.0 / q[i]))
+        let v3: f64 = x - z[o + 1]
+        let v1: f64 = g * (z[o] + k * v3)
+        let v2: f64 = z[o + 1] + k * v1
+        z[o] = 2.0 * v1 - z[o]
+        z[o + 1] = 2.0 * v2 - z[o + 1]
+        x = v2
+    }
+    x
+}
+/// Samples in, left and right by turns, and out again as a player gives them.
+pub fn run(mut d: Dv, inp: [f32], mut out: [f32]) {
+    let rate: f64 = if d.few { 32000.0 } else { 48000.0 }
+    let k: f64 = std.f64.tan(3.14159265 * std.num.min(rate * 0.453 / d.sr, 0.46))
+    let half: u64 = d.tracks / 2
+    let bad: [f64; 2] = [0.0, 0.0]
+    for t in 0..d.tracks { if d.lost[t] { bad[t / half] += 1.0 } }
+    for i in 0..out.len() / 2 {
+        let x: [f64; 2] = [low(mut d.a, 0, inp[2 * i].to_f64(), k), low(mut d.a, 1, inp[2 * i + 1].to_f64(), k)]
+        d.ph += rate / d.sr
+        while d.ph >= 1.0 {
+            d.ph -= 1.0
+            let back: f64 = std.num.min(d.ph * d.sr / rate, 1.0)
+            d.n += 1
+            for c in 0..2u64 {
+                d.s[c * 3] = d.s[c * 3 + 1]; d.s[c * 3 + 1] = d.s[c * 3 + 2]
+                d.good[c * 3] = d.good[c * 3 + 1]; d.good[c * 3 + 1] = d.good[c * 3 + 2]
+                d.s[c * 3 + 2] = round(x[c] + (d.was[c] - x[c]) * back, d.few)
+                d.good[c * 3 + 2] = !d.lost[c * half + track(d.n, half)]
+                // A sample that is missing is taken from its neighbors, or is the last one again.
+                if !d.good[c * 3 + 1] { d.s[c * 3 + 1] = if d.good[c * 3 + 2] { 0.5 * (d.s[c * 3] + d.s[c * 3 + 2]) } else { d.s[c * 3] } }
+            }
+        }
+        d.was = x
+        for c in 0..2u64 {
+            // With a whole channel gone there is nothing to go by, and it falls silent.
+            let want: f64 = if bad[c] >= half.to_f64() { 0.0 } else { 1.0 }
+            d.mute[c] += (want - d.mute[c]) * 0.01
+            let y: f64 = low(mut d.b, c, d.s[c * 3] + (d.s[c * 3 + 1] - d.s[c * 3]) * d.ph, k)
+            out[2 * i + c] = (y * d.mute[c]).to_f32()
+        }
+    }
+}
+test "twelve bits keep quiet sounds whole and round loud ones" {
+    assert round(100.0 / 32767.0, true) == 100.0 / 32767.0
+    assert round(20001.0 / 32767.0, true) == 20032.0 / 32767.0
+    assert track(0, 5) == 0 && track(1, 5) == 2 && track(2, 5) == 4 && track(3, 5) == 1
+}
