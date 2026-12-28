@@ -17,6 +17,12 @@ lens_vig|cam_lens|Darker corners|%|0|90|25
 lens_tilt|cam_lens|Lens knocked crooked|%|0|100|0
 steady|cam_lens|Steady shot||0|2|0|Off,Moving glass,Electronic
 steady_hz|cam_lens|Steady shot works above|Hz|0.2|10|1
+# a filter screwed on in front
+filt|cam_filter|Filter||0|8|0|None,White diffusion,Black diffusion,Fog,Star,Polarizer,Neutral density,Warming,Cooling
+filt_scat|cam_filter|Light that diffusion, fog, or a star scatters|%|0|80|30
+filt_turn|cam_filter|Star or polarizer, turned by|deg|0|180|0
+filt_nd|cam_filter|Neutral density|stops|0|10|3
+filt_mired|cam_filter|Warmer or cooler by|mired|0|200|60
 # chip
 ccd_shutter|cam_ccd|Shutter|1/s|60|10000|60
 ccd_qe|cam_ccd|Light turned into charge|%|5|90|35

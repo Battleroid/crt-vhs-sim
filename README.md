@@ -76,6 +76,8 @@ The settings cover the person, lens, chip, circuits, battery, recorder, micropho
 - **Camcorder:** full-size VHS, VHS-C, a cheap VHS-C, MiniDV, MiniDV with three chips, a pocket-size MiniDV, or Digital8.
 - **Condition:** in good order, a dying battery, dropped before, a greasy lens, a hot car, worn motors, or the wrong white balance. VHS adds a dirty head, a worn-out tape, and EP speed. Digital adds a dirty head, LP on an old tape, and two effects.
 
+**Filter** screws one of eight on to the lens, and it stays there when you change the lists above. White diffusion, black diffusion, and fog make bright things glow. A star cuts four points into them. A polarizer takes reflections off the floor, and off shop windows when you turn it by 90 degrees. Neutral density holds light back, so the iris opens and less is sharp. Warming and cooling shift the colors, which automatic white balance then partly undoes.
+
 **Reset all** puts every setting back to how the page started, on the bench and on a walk.
 
 The date in the picture uses a plain system font. To use your own, save it as `web/fonts/stamp.ttf`, which Git ignores. The picture above uses [Analog Mono](https://gleeson.itch.io/analog-mono) by Andrew Gleeson.

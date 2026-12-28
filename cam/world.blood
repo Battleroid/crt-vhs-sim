@@ -629,8 +629,50 @@ pub fn field(mut w: World, i: [f64]) {
     let sx: f64 = if on { std.num.clamp(dot(ed, w.ax.r) * far, -0.06, 0.06) } else { 0.0 }
     let sy: f64 = if on { std.num.clamp(-dot(ed, w.ax.u) * far / 0.75, -0.06, 0.06) } else { 0.0 }
     put(mut w, 56, w.dig * (if on { 1.136 } else { 1.0 }), sx, sy, p(w, cam.p.CCD_KIND))
+    filter(mut w, tx)
     tell(mut w, foot, blow, zoom, dt)
     w.n += 1
+}
+/// What a filter on the lens passes of red, green, blue and infrared, how much it scatters and how wide, and which way a polarizer or a star is turned.
+fn filter(mut w: World, tx: f64) {
+    let kind: u64 = p(w, cam.p.FILT).to_u64()
+    let scat: f64 = p(w, cam.p.FILT_SCAT) * 0.01
+    let turn: f64 = p(w, cam.p.FILT_TURN) / 57.29578
+    // An angle of so many degrees, in steps of the glow's grid, 192 across the picture.
+    let step: f64 = 96.0 / tx / 57.29578
+    let r: f64 = 1.0
+    let g: f64 = 1.0
+    let b: f64 = 1.0
+    let ir: f64 = 1.0
+    let out: f64 = 0.0
+    let near: f64 = 0.0
+    let far: f64 = 0.0
+    let part: f64 = 0.0
+    if kind == 1 { r = 0.95; ir = 0.95; out = scat; near = 0.8; far = 4.0; part = 0.45 }
+    // Black specks among the white ones swallow light, most of all what would go far astray.
+    if kind == 2 { r = 0.78; ir = 0.8; out = scat * 0.8; near = 0.8; far = 3.0; part = 0.15 }
+    if kind == 3 { r = 0.92; ir = 0.94; out = scat; near = 2.0; far = 10.0; part = 0.65 }
+    if kind == 4 { r = 0.95; ir = 0.95; out = scat; near = 16.0; turn += 0.7854 }
+    // A polarizer takes half of all light, and its dye some of the rest. It hardly stops infrared.
+    if kind == 5 { r = 0.38; ir = 0.8 }
+    if kind == 6 { r = std.f64.pow(2.0, -p(w, cam.p.FILT_ND)); ir = std.f64.pow(r, 0.4) }
+    g = r
+    b = r
+    if kind >= 7 {
+        // A shift in mireds changes every glowing body's color alike: at each wavelength by exp(-c/l), l in um.
+        let c: f64 = 0.014388 * p(w, cam.p.FILT_MIRED) * (if kind == 7 { 1.0 } else { -1.0 })
+        r = std.f64.exp(-c / 0.61)
+        g = std.f64.exp(-c / 0.54)
+        b = std.f64.exp(-c / 0.465)
+        let top: f64 = std.num.max(r, b) / 0.92
+        r /= top
+        g /= top
+        b /= top
+        ir = 0.9
+    }
+    put(mut w, 57, r, g, b, ir)
+    put(mut w, 58, out, near * step, far * step, part)
+    put(mut w, 59, if kind == 5 { 1.0 } else if kind == 4 { 2.0 } else { 0.0 }, turn, 0.0, 0.0)
 }
 /// Focus as camcorders found it. It cannot see distance, only how sharp the middle is. So the lens trembles, too little to be seen, and the side
 /// that is sharper shows the way. Its steps are counted in cells of blur: the closer the zoom, the finer they are, for then less is sharp at once.
