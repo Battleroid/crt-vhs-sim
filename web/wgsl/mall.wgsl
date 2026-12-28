@@ -18,7 +18,7 @@ struct Surf { al: vec3f, em: vec3f, n: vec3f, ro: f32, sp: f32, g: u32 }
 @group(0) @binding(13) var osd: texture_2d<f32>;
 @group(0) @binding(14) var out: texture_storage_2d<rgba16float, write>;
 const PI = 3.14159265; const NB = NBOX; const NT = NTRI; const NP = NPLACE; const NL = NLAMP; const FAR = 1e9;
-var<private> seed: u32;
+var<private> seed: u32; var<private> bare = false; var<private> far = 0.0; // without a camera; how far off the first thing is
 fn rnd() -> f32 { seed = seed * 747796405u + 2891336453u; let w = ((seed >> ((seed >> 28u) + 4u)) ^ seed) * 277803737u; return f32((w >> 22u) ^ w) * (1.0 / 4294967296.0); }
 fn mixh(v: u32) -> u32 { let s = v * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
 fn h2(p: vec2f) -> f32 { return f32(mixh((bitcast<u32>(i32(floor(p.x))) * 7919u) ^ mixh(bitcast<u32>(i32(floor(p.y))) + 91u)) >> 8u) / 16777216.0; }
@@ -158,14 +158,14 @@ fn beams(p: vec3f, o: vec3f, fw: vec3f) -> vec4f {
 fn lamp(p: vec3f, n: vec3f, o: vec3f, fw: vec3f) -> vec4f { let l = o - p; let r = length(l); let c = max(dot(n, l) / r, 0.0); let e = beams(p, o, fw) * c; if (e.w < 1e-5) { return vec4f(0); } let h = trace(p + n * 0.004, l / r, r - 0.05, true); if (h.id != 0xffffffffu && !isglass(h)) { return vec4f(0); } return e; }
 /// What a mirror sends on to the chip when a polarizer is on the lens. Light that glances off glass, water, or wax mostly swings along the surface, and the filter passes only what swings along its own axis.
 fn polar(F: f32, n: vec3f, d: vec3f, f0: f32) -> f32 {
-  if (u[59].x != 1.0) { return F; } let e = cross(d, n); if (dot(e, e) < 1e-6) { return F; } let r = (1.0 + sqrt(f0)) / (1.0 - sqrt(f0)); let c = abs(dot(n, d)); let g = sqrt(r * r - 1.0 + c * c); let a = (c - g) / (c + g); let b = (r * r * c - g) / (r * r * c + g); let s = a * a; let p = b * b;
+  if (bare || u[59].x != 1.0) { return F; } let e = cross(d, n); if (dot(e, e) < 1e-6) { return F; } let r = (1.0 + sqrt(f0)) / (1.0 - sqrt(f0)); let c = abs(dot(n, d)); let g = sqrt(r * r - 1.0 + c * c); let a = (c - g) / (c + g); let b = (r * r * c - g) / (r * r * c + g); let s = a * a; let p = b * b;
   let up = u[26].xyz; let rt = u[25].xyz; let x = rt * sin(u[59].y) + up * cos(u[59].y); let k = dot(normalize(x - d * dot(x, d)), normalize(e)); return clamp(F * 2.0 * mix(p, s, k * k) / max(s + p, 1e-6), 0.0, 1.0);
 }
 fn see(o0: vec3f, d0: vec3f, lo: vec3f, lf: vec3f) -> vec4f {
   var L = vec4f(0); var first = vec4f(0); var o = o0; var d = d0; var w = vec4f(1); var qo: vec3f; var qd: vec3f; var qw = vec4f(0); var spare = true; let fog = u[23].z;
   for (var pass_ = 0u; pass_ < 2u; pass_++) {
     for (var j = 0u; j < 5u; j++) {
-      let h = trace(o, d, 200.0, true); if (h.id == 0xffffffffu) { break; } let p = o + d * h.t; let s = surf(h, o, d); let c = abs(dot(s.n, d));
+      let h = trace(o, d, 200.0, true); if (h.id == 0xffffffffu) { break; } let p = o + d * h.t; let s = surf(h, o, d); let c = abs(dot(s.n, d)); if (pass_ + j == 0u) { far = h.t; }
       if (fog > 0.0) { /* somewhere along the way the air itself sends some of its light here */ let T = exp(-fog * h.t); let a = -log(1.0 - rnd() * (1.0 - T)) / fog; let dn = trace(o + d * a, vec3f(0, -1, 0), 12.0, false); if (dn.id != 0xffffffffu) { L += w * (1.0 - T) * light(dn) * 0.45; } /* the lamps light the air close to the lens most, so that is where most lots fall */ let A = atan(h.t / 0.2); let r = 0.2 * tan(rnd() * A); L += w * beams(o + d * r, lo, lf) * 0.045 * fog * exp(-fog * r) * (0.04 + r * r) * A / 0.2; w *= T; }
       if (isglass(h)) {
         if (u32(boxes[h.id * 4u].w) == 23u) { var F = fres(c, 0.02); if (pass_ == 0u) { F = polar(F, s.n, d, 0.02); } let n = select(s.n, -s.n, d.y > 0.0); if (spare) { spare = false; qo = p + n * 0.002; qd = reflect(d, n); qw = w * F; } w *= (1.0 - F) * vec4f(0.80, 0.94, 0.92, 0.6); let z = refract(d, n, select(0.75, 1.333, d.y > 0.0)); if (dot(z, z) < 0.5) { break; } d = z; o = p - n * 0.012; continue; }
@@ -177,7 +177,7 @@ fn see(o0: vec3f, d0: vec3f, lo: vec3f, lf: vec3f) -> vec4f {
     }
     if (pass_ == 1u) { break; } first = L; if (spare || max(max(qw.r, qw.w), max(qw.g, qw.b)) < 0.002) { break; } spare = false; o = qo; d = qd; w = qw;
   }
-  let cap = 3.0 * u[3].z / u[3].x; return min(first, vec4f(cap * 3.0)) + min(max(L - first, vec4f(0)), vec4f(cap)); // one stray glint does not fill a cell
+  let cap = select(3.0 * u[3].z / u[3].x, 4.0 / aux[EYE + 1u], bare); return min(first, vec4f(cap * 3.0)) + min(max(L - first, vec4f(0)), vec4f(cap)); // one stray glint does not fill a cell
 }
 fn cam(t: f32, r: u32) -> vec3f { let a = clamp(t, 0.0, 0.9999) * 7.0; let i = u32(a); return mix(u[24u + i * 4u + r].xyz, u[28u + i * 4u + r].xyz, fract(a)); }
 /// The chip's colors: cyan and yellow over magenta and green, read two rows at a time.
@@ -192,6 +192,32 @@ fn mosaic(c: vec3f, x: u32, row: u32) -> f32 { let a = (x & 1u) == 0u; let m = r
     let v = see(oo, d, o + up * 0.05, fw); let l = min(v.rgb * u[57].rgb + v.w * u[57].w * u[22].z * 1.2, vec3f(4000.0)) * (1.0 - u[2].w * r2 * r2); /* the dyes over the cells do not stop infrared: every cell gets the same, so it has no color */ c += l; m += mosaic(l, id.x, row);
   }
   film[id.y * W + id.x] = vec4f(c, m) / f32(n);
+}
+// ---------- No camera ----------
+// The place itself: light through a point, in the middle of the time the shutter is open. No glass, chip, or circuits. Each picture is mixed into the one before, moved to where things are now, so edges settle.
+const EYE = 9200u; // the brightness it has got used to, and what that multiplies light by
+fn into(c: vec3f) -> vec3f { let q = c * aux[EYE + 1u]; return q / (1.0 + max(q.r, max(q.g, q.b))); }
+fn outof(c: vec3f) -> vec3f { return c / max(1.0 - max(c.r, max(c.g, c.b)), 0.002) / aux[EYE + 1u]; }
+/// Which way a place in the picture lies, from corner to corner 0 to 1. Digital zoom counts as zoom.
+fn toward(p: vec2f) -> vec3f { let s = vec2f(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0) * vec2f(1.0, 0.75) * u[1].z / u[56].x; return normalize(cam(0.5, 3u) + cam(0.5, 1u) * s.x + cam(0.5, 2u) * s.y); }
+@compute @workgroup_size(8, 8) fn sight(@builtin(global_invocation_id) id: vec3u) {
+  let W = u32(u[61].w); let H = u32(u[62].w); if (id.x >= W || id.y >= H) { return; } let i = id.y * W + id.x; seed = mixh(i ^ bitcast<u32>(u[1].y)); bare = true; far = 200.0;
+  let o = cam(0.5, 0u); let c = see(o, toward((vec2f(id.xy) + vec2f(rnd(), rnd())) / vec2f(f32(W), f32(H))), o + cam(0.5, 2u) * 0.05, cam(0.5, 3u)); film[i] = vec4f(c.rgb, far);
+}
+/// The last picture between its dots, without the blur of plain mixing.
+fn before(p: vec2f, m: vec2f) -> vec3f {
+  let q = p * m; let c = floor(q - 0.5) + 0.5; let f = q - c; let a = f * (-0.5 + f * (1.0 - 0.5 * f)); let b = 1.0 + f * f * (-2.5 + 1.5 * f); let g = f * f * (-0.5 + 0.5 * f); let e = 1.0 - a - g; let x = array<vec2f, 3>((c - 1.0) / m, (c + (e - b) / e) / m, (c + 2.0) / m); let w = array<vec2f, 3>(a, e, g);
+  var s = vec3f(0); for (var i = 0u; i < 9u; i++) { let k2 = vec2u(i % 3u, i / 3u); s += textureSampleLevel(osd, smp, vec2f(x[k2.x].x, x[k2.y].y), 0.0).rgb * w[k2.x].x * w[k2.y].y; } return max(s, vec3f(0));
+}
+@compute @workgroup_size(8, 8) fn settle(@builtin(global_invocation_id) id: vec3u) {
+  let m = vec2i(i32(u[61].w), i32(u[62].w)); let q = vec2i(id.xy); if (any(q >= m)) { return; } var a = vec3f(0); var b = vec3f(0); var z = 1e9; for (var y = -1; y < 2; y++) { for (var x = -1; x < 2; x++) { let e = clamp(q + vec2i(x, y), vec2i(0), m - 1); let v = film[e.y * m.x + e.x]; let c = into(v.rgb); a += c; b += c * c; z = min(z, v.w); } } a /= 9.0;
+  var c = into(film[q.y * m.x + q.x].rgb); let p = cam(0.5, 0u) + toward((vec2f(q) + 0.5) / vec2f(m)) * z - u[60].xyz; let t = dot(p, u[63].xyz); let s = vec2f(dot(p, u[61].xyz), -dot(p, u[62].xyz) / 0.75) / (max(t, 1e-6) * u[60].w) * 0.5 + 0.5;
+  if (t > 0.0 && all(s > vec2f(0)) && all(s < vec2f(1))) { let e = sqrt(max(b / 9.0 - a * a, vec3f(0))) * 1.5 + 0.002; c = mix(clamp(into(before(s, vec2f(m))), a - e, a + e), c, u[63].w); } textureStore(out, q, vec4f(outof(c), 1.0));
+}
+/// An eye gets used to how bright it is, in about a second and never all the way: a dark place looks darker than the hall with its lights on, which is at 2^-8.3.
+@compute @workgroup_size(1) fn adapt() {
+  let W = u32(u[61].w); let H = u32(u[62].w); var s = 0.0; for (var y = 0u; y < 48u; y++) { for (var x = 0u; x < 64u; x++) { s += pow(clamp(lum(film[((y * 2u + 1u) * H / 96u) * W + (x * 2u + 1u) * W / 128u].rgb), 1e-6, 1.0), 0.3); } }
+  let v = log2(s / 3072.0) / 0.3; let was = aux[EYE]; let now_ = select(mix(was, v, 0.03), v, u[63].w >= 1.0); aux[EYE] = now_; aux[EYE + 1u] = 0.16 * exp2(8.3 - 0.6 * (clamp(now_, -13.0, 2.0) + 8.3));
 }
 // ---------- A filter that scatters ----------
 // Part of the light leaves the filter at a small angle. On the chip that is a glow, wider the closer the zoom. It is worked out on a grid of four cells by two rows.

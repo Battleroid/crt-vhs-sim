@@ -63,7 +63,7 @@ You have weight: each step drops into the knees, starts and stops take a stride,
 | W A S D | Walk | T | Throw it, or pick it up |
 | Shift | Run | G | Drop it |
 | Mouse | Look. Click first; Escape lets go | F | Lamp |
-| Wheel, Q and E | Zoom | V | Watch the tape or the camera, on a TV or without one |
+| Wheel, Q and E | Zoom | V, Z | Change what you watch, or see the place with no camera |
 | C, Space | Crouch, jump | B | See it on the bench |
 | X | Shake it | N, R | Fresh battery, repair |
 | I | Night vision | H | Motor noise on or off |
@@ -77,6 +77,8 @@ The settings cover the person, lens, chip, circuits, battery, recorder, micropho
 - **Condition:** in good order, a dying battery, dropped before, a greasy lens, a hot car, worn motors, or the wrong white balance. VHS adds a dirty head, a worn-out tape, and EP speed. Digital adds a dirty head, LP on an old tape, and two effects.
 
 **Filter** screws one of eight on to the lens, and it stays there when you change the lists above. White diffusion, black diffusion, and fog make bright things glow. A star cuts four points into them. A polarizer takes reflections off the floor, and off shop windows when you turn it by 90 degrees. Neutral density holds light back, so the iris opens and less is sharp. Warming and cooling shift the colors, which automatic white balance then partly undoes.
+
+**The place, no camera** (Z) shows what the camcorder is pointed at before any of it: no lens, chip, circuits, tape, or TV. You still walk, zoom, and light the lamp, and the recording goes on. Press Z again to go back.
 
 **Reset all** puts every setting back to how the page started, on the bench and on a walk.
 
