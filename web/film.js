@@ -40,7 +40,7 @@ export class Film {
       say('Rendering the walk: getting ready.'); const [cam, sim] = await Promise.all(['cam', 'sim'].map(async (n) => WebAssembly.compile(await (await fetch(`${n}.wasm`)).arrayBuffer()))), open = (m) => new WebAssembly.Instance(m, {}).exports, world = open(cam); load(world, r.memory);
       const mic = new Capsule(open(cam), 48000, b.params.length, r.mic), ear = new Ear(open(sim), 48000, g.tracks, g.sim.params.length), snd = Object.assign(Object.create(b.snd), { tell(...a) { ear.take(this.state(...a)); this.peek(); } });
       // The walk again: a second one that starts out as the first and keeps its changes to itself. Nothing strange happens but what is in the recording.
-      this.dress(r.bench, r.values); const v = Object.create(w, { strange: { get: () => ({ step() {} }), set() {} } }); Object.assign(v, structuredClone(r.state), { b: { ...b, snd }, x: world, h: r.h, p: r.p, mall: w.places[r.state.where], tape: r.dv ? w.digital : null, mic: { port: { postMessage: (d) => mic.tell(d) } } }); this.join(v); r.digital(); this.wind(r.track);
+      this.dress(r.bench, r.values); const v = Object.create(w, { strange: { get: () => ({ step() {} }), set() {} } }); Object.assign(v, structuredClone(r.state), { b: { ...b, snd }, x: world, h: r.h, p: r.p, mall: w.places[r.state.where], tape: r.dv ? w.digital : null, mic: { port: { postMessage: (d) => mic.tell(d) } } }); if (w.digital) w.digital.b.stampText = () => v.dateText(); this.join(v); r.digital(); this.wind(r.track);
       let left = v.tape ? 62 : 142, k = 0, j = 0; const none = new Float32Array(512), from = v.tape?.dv.count;
       /** The moment before it starts, held still while the tape and the TV run in. */
       const still = () => { left--; const u = v.mall.u; u.set(r.u); u[3] = (r.u[3] + left) & 1; u[5] += left; u[78] = left % Math.max(1, u[77]) ? 0 : 1; v.mall.field(); g.shaken = v.tape ? null : none; if (v.tape) { v.tape.field(u, none, v.L, v.shown); v.tape.dv.count = from; } };
@@ -54,7 +54,7 @@ export class Film {
       while (k < LATE && !me.stop) { look(); hear(800, false); await done(); }
       while (k < N && !me.stop) { look(); draw(cx); const p = movie.picture(cv); hear(movie.owed, true); if (movie.n % 8 === 0) { draw(sx); say(`Rendering the walk: ${Math.round(k / N * 100)}%`); await done(); } await p; }
       if (!me.stop) out = await movie.finish();
-    } catch (e) { trouble = e; console.error(e); } finally { if (!out) movie?.close(); this.dress(kept.bench, kept.values); kept.digital(); this.join(w); this.wind(kept.track); g.before = () => w.field(); g.pos = (g.ready - 64) >>> 0; w.held.clear(); w.once = {}; w.look = [0, 0]; for (const e of rest) e.inert = false; this.busy = w.rendering = null; this.show(); }
+    } catch (e) { trouble = e; console.error(e); } finally { if (!out) movie?.close(); if (w.digital) w.digital.b.stampText = () => w.dateText(); this.dress(kept.bench, kept.values); kept.digital(); this.join(w); this.wind(kept.track); g.before = () => w.field(); g.pos = (g.ready - 64) >>> 0; w.held.clear(); w.once = {}; w.look = [0, 0]; for (const e of rest) e.inert = false; this.busy = w.rendering = null; this.show(); }
     if (!out) { say(trouble ? `The walk could not be rendered: ${trouble.message}` : 'Stopped. Nothing was saved.'); return null; }
     if (save) { const a = b.el('a', { href: URL.createObjectURL(out), download: 'walk.mp4' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); say('Your walk is saved as walk.mp4.'); } return out;
   }
