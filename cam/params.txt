@@ -133,6 +133,7 @@ mic_out|cam_mic|Listen through||0|1|0|Headphones,TV speaker
 mall_lights|mall|Hall lights|%|0|300|100
 mall_shops|mall|Shops and signs|%|0|300|100
 mall_bad|mall|Failing tubes||0|1|1|Off,On
+mall_fine|mall|Fine shade and lamp bounce||0|1|1|Off,On
 mall_sky|mall|Sky over the fountain|%|0|400|60
 mall_mains|mall|Mains||0|1|0|60 Hz,50 Hz
 mall_flicker|mall|Tubes flicker with the mains|%|0|100|35

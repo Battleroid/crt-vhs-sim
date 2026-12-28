@@ -18,7 +18,7 @@ export class Bare {
     if (this.wrong) throw this.wrong; this.building ??= this.open(); if (!this.face) return false; this.shape(w); const { m, d, pipes, h } = this, u = m.u, c = d.createCommandEncoder();
     if (this.last !== u[5] || !this.n) {
       const now = [0, 1, 2, 3].map((r) => [0, 1, 2].map((k) => (u[(36 + r) * 4 + k] + u[(40 + r) * 4 + k]) / 2)), wide = u[6] / u[224], was = this.pose; if (!was || Math.hypot(...now[0].map((v, k) => v - was.now[0][k])) > 1) this.n = 0; const { now: p, wide: z } = was ?? { now, wide }; this.n++; this.last = u[5]; this.pose = { now, wide };
-      d.queue.writeBuffer(m.b.u, 960, Float32Array.of(...p[0], z, ...p[1], w, ...p[2], h, ...p[3], Math.max(1 / this.n, .1))); const q = c.beginComputePass(); q.setBindGroup(0, this.groups[this.n & 1], [0]); for (const [e, ...n] of [['sight', w / 8, Math.ceil(h / 8)], ['adapt', 1], ['settle', w / 8, Math.ceil(h / 8)]]) { q.setPipeline(pipes[e]); q.dispatchWorkgroups(...n); } q.end();
+      d.queue.writeBuffer(m.b.u, 960, Float32Array.of(...p[0], z, ...p[1], w, ...p[2], h, ...p[3], Math.max(1 / this.n, .06))); const q = c.beginComputePass(); q.setBindGroup(0, this.groups[this.n & 1], [0]); for (const [e, ...n] of [['sight', w / 8, Math.ceil(h / 8)], ['adapt', 1], ['settle', w / 8, Math.ceil(h / 8)]]) { q.setPipeline(pipes[e]); q.dispatchWorkgroups(...n); } q.end();
     }
     const r = c.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }] }); r.setPipeline(this.face); r.setBindGroup(0, this.faces[this.n & 1]); r.draw(3); r.end(); d.queue.submit([c.finish()]); return true;
   }

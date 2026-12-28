@@ -590,7 +590,7 @@ pub fn field(mut w: World, i: [f64]) {
     put(mut w, 2, 1.0 / std.num.max(w.diop, 0.012), w.mm * 0.001 / stop * 0.5, p(w, cam.p.LENS_DIST) * 0.01, p(w, cam.p.LENS_VIG) * 0.0064)
     let el: f64 = 4.4e8 * p(w, cam.p.CCD_QE) * 0.01 * expo / (stop * stop)
     put(mut w, 3, el, p(w, cam.p.CCD_READ), p(w, cam.p.CCD_WELL) * 1000.0, p(w, cam.p.CCD_SMEAR) * 0.01)
-    put(mut w, 4, p(w, cam.p.CCD_DARK) * std.f64.pow(2.0, (p(w, cam.p.CCD_TEMP) - 25.0) / 8.0), 0.0, w.gain, p(w, cam.p.CAM_GAMMA))
+    put(mut w, 4, p(w, cam.p.CCD_DARK) * std.f64.pow(2.0, (p(w, cam.p.CCD_TEMP) - 25.0) / 8.0), p(w, cam.p.MALL_FINE), w.gain, p(w, cam.p.CAM_GAMMA))
     put(mut w, 5, w.wr, w.wb, p(w, cam.p.CAM_DETAIL) * 0.01, p(w, cam.p.CAM_CHROMA) * 0.01)
     put(mut w, 6, 5.0, p(w, cam.p.CAM_KNEE) * 0.01, p(w, cam.p.CAM_SETUP) / 700.0, p(w, cam.p.CAM_NOISE) / 700.0 * (1.0 + (1.0 - sup) * 12.0) + std.f64.abs(zoom) * 0.0015)
     let f: f64 = p(w, cam.p.PSU_KHZ) * 1000.0
