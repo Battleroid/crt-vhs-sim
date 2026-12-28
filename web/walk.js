@@ -1,12 +1,12 @@
 // A walk with the camcorder: hands in, one field of light and sound out, and the bench's own recorder, tape and tube after it.
-import { Mall } from './mall.js'; import { CLEAN, SETUPS } from './setups.js'; import { Direct } from './direct.js'; import { read, Strange, stands } from './strange.js'; import { Digital } from './digital.js';
+import { Mall } from './mall.js'; import { CLEAN, SETUPS } from './setups.js'; import { Direct } from './direct.js'; import { read, Strange, stands } from './strange.js'; import { Digital } from './digital.js'; import { Film } from './film.js';
 const KEYS = { w: 'f', arrowup: 'f', s: 'b', arrowdown: 'b', a: 'l', arrowleft: 'l', d: 'r', arrowright: 'r', shift: 'run', c: 'low', q: 'out', e: 'in', x: 'shake', ' ': 'jump' };
 
 export class Walk {
   static async open(b, tell) {
     const w = new Walk(); Object.assign(w, { b, g: b.g, up: false, bench: false, held: new Set(), look: [0, 0], once: {}, wheel: 0, meter: null, fresh: false, live: false, n: 0, spp: 10, since: 0 });
     const { instance } = await WebAssembly.instantiate(await (await fetch('cam.wasm', { cache: 'no-cache' })).arrayBuffer(), {}), x = w.x = instance.exports; x.__wasm_call_ctors?.(); const al = (n) => x.blood_alloc(n, 16) >>> 0; w.p = { i: al(24 * 8), u: al(1024), k: al(8192), say: al(320 * 4), o: al(33 * 8), v: al(b.params.length * 8) };
-    w.places = {}; w.direct = await Direct.open(w.g, w.g.pic); w.at = Object.fromEntries(b.params.map((p, i) => [p.key, i])); w.build(); return w;
+    w.places = {}; w.direct = await Direct.open(w.g, w.g.pic); w.at = Object.fromEntries(b.params.map((p, i) => [p.key, i])); w.build(); w.film = new Film(w); return w;
   }
   /** Builds a place, or gives it back if it has been built. */
   async place(n, tell) { const w = this; if (!w.places[n]) { const m = await Mall.open(w.g, w.x, n === 'dream' ? 1 : 0); tell?.(.35, 'Letting the light settle'); await m.settle(+(new URLSearchParams(location.search).get('settle') ?? 24), (v) => tell?.(.35 + .65 * v)); w.places[n] = m; } return w.places[n]; }
@@ -38,13 +38,14 @@ export class Walk {
   draw(view) { if (this.shown < 2) return false; if (this.tape) { const { dv } = this.tape; if (this.shown === 4) { dv.draw(view); return true; } const t = this.shown === 2 && this.b.get('dv_weave') ? dv.both : dv.tv; if (this.seen !== t) { this.seen = t; this.direct.see(t); } this.direct.draw(view, 'camera'); return true; } this.direct.draw(view, this.shown === 2 ? 'tape' : 'camera', !!this.b.get('std')); return true; }
   /** Without the tape: the camera's own picture, on the TV. */
   straight(on) { this.live = on; const g = this.g, x = g.look()[0]; g.sim.x.cv_seek(g.h, x); g.deck(on ? 2 : 6); }
+  seed() { return (performance.now() * 1000) >>> 0; }
   /** Puts somebody with a camera into a place. */
-  async enter(n) {
-    const { g, x, b } = this, old = this.h; if (old) { x.cam_get(old, this.p.v, b.params.length); } const v = old ? [...new Float64Array(this.mem, this.p.v, b.params.length)] : b.values; this.h = x.cam_open((performance.now() * 1000) >>> 0, n === 'dream' ? 1 : 0); v.forEach((q, i) => x.cam_set(this.h, i, q)); this.where = n; this.mall = this.places[n]; this.mall.shape(b.get('std') ? 576 : 482); g.setPic(this.mall.tex); this.direct.see(this.mall.tex); this.sec = 0; this.clock = null; this.meters = null; if (this.tape) this.lines();
+  async enter(n, seed = this.seed()) {
+    const { g, x, b } = this, old = this.h; if (old) { x.cam_get(old, this.p.v, b.params.length); } const v = old ? [...new Float64Array(this.mem, this.p.v, b.params.length)] : b.values; this.h = x.cam_open(seed, n === 'dream' ? 1 : 0); v.forEach((q, i) => x.cam_set(this.h, i, q)); this.where = n; this.mall = this.places[n]; this.mall.shape(b.get('std') ? 576 : 482); g.setPic(this.mall.tex); this.direct.see(this.mall.tex); this.sec = 0; this.clock = null; this.meters = null; if (this.tape) this.lines();
     this.strange = new Strange(this.rules.places[n], (a) => this.happen(a));
   }
   /** Somewhere else, in the middle of a walk. */
-  async travel(n) { if (this.going || this.where === n || !this.up) return; const h = this.h; this.going = true; try { this.x.cam_act(this.h, 1, 99, .003, 60, 0); await this.place(n); if (this.up && this.h === h) await this.enter(n); } finally { this.going = false; } }
+  async travel(n) { if (this.going || this.where === n || !this.up) return; const h = this.h; this.going = true; try { this.happen([1, 99, .003, 60, 0]); await this.place(n); if (this.up && this.h === h) await this.enter(n); } finally { this.going = false; } }
   /** One command out of strange.txt. */
   happen([k, ...a]) { if (k === 'go') { this.travel(a[0]).catch((e) => this.b.say(`That place could not be built: ${e.message}`)); return true; } if (k === 'clock') { this.clock = { v: a[0], left: a[1] }; return true; } return !!this.x.cam_act(this.h, k, a[0] ?? 0, a[1] ?? 0, a[2] ?? 0, a[3] ?? 0); }
   /** Gets the bench's deck ready to be the one in the camera, and keeps what `stop` puts back. A camcorder is no studio deck: what the clean setup made perfect goes back to ordinary for the walk. */
@@ -58,7 +59,7 @@ export class Walk {
   /** The microphone goes into the recorder, when there is sound at all. */
   async hear() { const { snd, params } = this.b, c = snd.ctx; if (!this.up) return; if (!c) { try { await snd.start(); } catch { return; } } if (this.mic) return; const q = snd.ctx; if (!this.module) { await q.audioWorklet.addModule('mic.js'); this.module = await WebAssembly.compile(await (await fetch('cam.wasm')).arrayBuffer()); } this.mic = new AudioWorkletNode(q, 'mic', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { module: this.module, np: params.length } }); this.mic.onprocessorerror = () => { this.deaf = true; }; this.micSr = q.sampleRate; snd.from(null); this.mic.connect(snd.node); }
   /** Ends the walk. Gives how much of the tape it filled. */
-  stop() { const { g, b } = this; document.exitPointerLock?.(); const x = g.look()[0], tape = this.tape, end = tape ? 0 : this.wraps ? g.tracks - 12 : Math.max(60, Math.floor(x) - 2); this.up = false; g.before = null; g.shaken = null; b.snd.wire = false; this.mic?.port.postMessage(tape ? 'keep' : 'off'); if (!tape) { this.mic?.disconnect(); this.mic = null; } for (const [k, v] of this.keep) b.put(k, v, true); this.h = 0; document.body.classList.remove('free'); return end; }
+  stop() { this.film.stop(); const { g, b } = this; document.exitPointerLock?.(); const x = g.look()[0], tape = this.tape, end = tape ? 0 : this.wraps ? g.tracks - 12 : Math.max(60, Math.floor(x) - 2); this.up = false; g.before = null; g.shaken = null; b.snd.wire = false; this.mic?.port.postMessage(tape ? 'keep' : 'off'); if (!tape) { this.mic?.disconnect(); this.mic = null; } for (const [k, v] of this.keep) b.put(k, v, true); this.h = 0; document.body.classList.remove('free'); return end; }
   /** A digital camera at the bench, wired to the deck, playing its tape over and over. Gives whether there is one with something on its tape. */
   replay() { const { tape, g, b } = this; if (!tape?.dv.count) return false; tape.head = 0; g.setPic(tape.dv.tv); this.n = 0; g.before = () => { tape.play(); if (this.mic && this.n++ % 2 === 0) this.mic.port.postMessage({ dv: this.sound(), play: (tape.head >> 1) / (tape.pal ? 25 : 30 / 1.001), long: Math.min(tape.dv.count, tape.dv.frames) / (tape.pal ? 25 : 30 / 1.001) }); }; return true; }
   /** Unplugs it again. */

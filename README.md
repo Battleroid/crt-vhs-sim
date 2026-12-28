@@ -68,6 +68,7 @@ You have weight: each step drops into the knees, starts and stops take a stride,
 | X | Shake it | N, R | Fresh battery, repair |
 | I | Night vision | H | Motor noise on or off |
 | L | Fade out or in (digital) | P | Take a still (digital) |
+| K | Record the walk | O | Render it |
 | | | Tab | All its settings |
 
 The settings cover the person, lens, chip, circuits, battery, recorder, microphone, and place. Three lists set them for you, in any combination:
@@ -103,6 +104,8 @@ The date in the picture uses a plain system font. To use your own, save it as `w
 still 9 and strange 70 for 70   -> stand behind 2.6, sound whisper behind
 every 35-105                    -> sound slam near, wait 0.2, dark here 3-12
 ```
+
+**Save a walk as a video.** Press K to record and K again to stop, choose what to **Watch**, and press O. The walk is done again one field at a time and saved as `walk.mp4` with its sound, so a slow graphics card drops nothing. Change **Watch** and render again to get the same walk another way. A recording is kept until the next one, or until the page closes.
 
 **Watch the tape** brings the recording back to the bench, where everything else works on it.
 
