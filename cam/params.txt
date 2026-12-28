@@ -17,6 +17,12 @@ lens_vig|cam_lens|Darker corners|%|0|90|25
 lens_tilt|cam_lens|Lens knocked crooked|%|0|100|0
 steady|cam_lens|Steady shot||0|2|0|Off,Moving glass,Electronic
 steady_hz|cam_lens|Steady shot works above|Hz|0.2|10|1
+# a filter screwed on in front
+filt|cam_filter|Filter||0|8|0|None,White diffusion,Black diffusion,Fog,Star,Polarizer,Neutral density,Warming,Cooling
+filt_scat|cam_filter|Light that diffusion, fog, or a star scatters|%|0|80|30
+filt_turn|cam_filter|Star or polarizer, turned by|deg|0|180|0
+filt_nd|cam_filter|Neutral density|stops|0|10|3
+filt_mired|cam_filter|Warmer or cooler by|mired|0|200|60
 # chip
 ccd_shutter|cam_ccd|Shutter|1/s|60|10000|60
 ccd_qe|cam_ccd|Light turned into charge|%|5|90|35
@@ -80,7 +86,7 @@ night_cut|cam_night|Infrared the usual filter lets by|%|0|100|0.4
 rec_dv|cam_deck|Recorder||0|1|0|Analog,Digital (DV)
 gyro_bw|cam_deck|Drum servo bandwidth|Hz|0.3|20|9
 gyro|cam_deck|Turning drags on the drum|%|0|400|100
-drum_rate|cam_deck|Drum turns|1/s|20|60|45
+drum_rate|cam_deck|Drum turns|1/s|20|160|45
 shock_lift|cam_deck|Tape jumps off the head|um/g|0|1|0.05
 shock_hz|cam_deck|Tape rings at|Hz|20|600|110
 wow_shake|cam_deck|Shaking pulls the tape|%|0|400|100

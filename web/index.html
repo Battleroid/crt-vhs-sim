@@ -40,13 +40,14 @@ dialog { background: var(--sheet); color: var(--ink); border: 2px solid var(--li
 <footer id="bar">
   <div id="deck" role="group" aria-label="Deck"></div><output id="count" title="Place on the tape">0:00.0</output>
   <div><label>Program <select id="program"></select></label></div>
-  <div><label>Setup <select id="setup"></select></label><button id="share">Save or share</button><button id="export" title="Shaders and pictures that reproduce this look in a game">Export look</button></div>
+  <div><label>Setup <select id="setup"></select></label><button class="reset">Reset all</button><button id="share">Save or share</button><button id="export" title="Shaders and pictures that reproduce this look in a game">Export look</button></div>
   <div><label>View <select id="cam"></select></label><button id="open" aria-pressed="false">Open cases</button><button id="apart" aria-pressed="false">Pull apart</button><button id="lens" aria-pressed="false">Loupe</button><button id="probe" aria-pressed="false">Scope</button></div>
   <div><label>Time <select id="slow"></select></label><button id="mute" aria-pressed="false">Sound</button><button id="hush" aria-pressed="true" title="The motors, belts, and clicks of the video deck">Deck noise</button><button id="out">Take a camcorder for a walk</button><button id="plain">Simple controls</button><button id="more">Adjust</button></div>
 </footer>
 <footer id="field" aria-label="Camcorder">
-  <div><button id="back">Watch the tape</button><label>Walk <select id="walks"></select></label><label>Watch <select id="shown"><option value="0">The tape, on a TV</option><option value="1">The camera, on a TV</option><option value="2">The tape, no TV</option><option value="3">The camera, no TV</option><option value="4">The camera’s own screen</option></select></label></div>
+  <div><button id="back">Watch the tape</button><label>Scenario <select id="scene"></select></label><label>Camcorder <select id="camera"></select></label><label>Condition <select id="state"></select></label><label>Filter <select id="filter"></select></label><label>Watch <select id="shown"><option value="0">The tape, on a TV</option><option value="1">The camera, on a TV</option><option value="2">The tape, no TV</option><option value="3">The camera, no TV</option><option value="4">The camera’s own screen</option></select></label></div>
   <div id="does"></div>
+  <button class="reset">Reset all</button>
   <output id="finder"></output>
 </footer>
 <textarea id="keys" aria-label="Keyboard of the computer on the bench" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
