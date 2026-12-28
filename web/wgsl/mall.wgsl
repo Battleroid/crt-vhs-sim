@@ -231,9 +231,16 @@ fn curve(v: f32) -> f32 { let kn = u[6].y; var x = max(v, 0.0); if (x > kn) { x 
   let rip = u[7].x * sin(2.0 * PI * (u[7].y * f32(x) + u[7].z * f32(y) + u[7].w)); let nz = gs() * u[6].w; let add = d * u[5].z + rip + nz.x + u[6].z;
   var o = vec3f(curve(rgb.r), curve(rgb.g), curve(rgb.b)); o = (o + clamp(add, -0.3, 0.3)) * u[22].w; let t = textureLoad(osd, vec2i(x * i32(textureDimensions(osd).x) / i32(W), (y * 2 + fld) * i32(textureDimensions(osd).y) / i32(H * 2u)), 0); o = mix(o, t.rgb, t.a); let r = vec4f(clamp(o, vec3f(-0.05), vec3f(1.12)), 1.0); textureStore(out, vec2i(x, y * 2), r); textureStore(out, vec2i(x, y * 2 + 1), r);
 }
+/// How sharp the middle is, one row for each of 64. Fine detail is what one row and the next have in common: grain is different in each, so it cancels. Counting it would make a blurred, grainy picture look sharp.
+fn sees(x: i32, y: i32) -> f32 { return min(yl(x, y) * 4.0 / 7.0 * u[4].z, 1.0); }
+@compute @workgroup_size(64) fn focus(@builtin(global_invocation_id) id: vec3u) {
+  let W = u[0].x; let H = u[0].y; let part = 0.18 * clamp(2.8 / u[56].x, 0.3, 1.0); /* no wider than digital zoom shows */ let y = i32(H * (0.5 + part * (f32(id.x) / 31.5 - 1.0))); var s = 0.0; var l = 0.0;
+  for (var i = 0; i < 70; i++) { let x = i32(W * (0.5 + part * (f32(i) / 34.5 - 1.0))); l += sees(x, y); s += 2.0 * (sees(x + 2, y) - sees(x - 2, y)) * (sees(x + 2, y + 1) - sees(x - 2, y + 1)) + (sees(x + 5, y) - sees(x - 5, y)) * (sees(x + 5, y + 1) - sees(x - 5, y + 1)) + (sees(x, y + 1) - sees(x, y - 1)) * (sees(x + 4, y + 1) - sees(x + 4, y - 1)); }
+  aux[ST + 8u + id.x] = s / 70.0; aux[ST + 72u + id.x] = l / 70.0;
+}
 /// For the iris, the focus and the white balance: how bright it is, how sharp in the middle, and of what color.
 @compute @workgroup_size(1) fn meter() {
   let W = i32(u[0].x); let H = i32(u[0].y); var s = 0.0; var w = 0.0; var pk = 0.0; var c = vec3f(0); for (var y = 4; y < H; y += 6) { for (var x = 4; x < W; x += 10) { let v = yl(x, y) * 4.0 / 7.0 * u[4].z; let e = vec2f(f32(x) / f32(W) - 0.5, f32(y) / f32(H) - 0.55); let g = exp(-dot(e, e) * 7.0) + 0.15; s += v * g; w += g; pk += select(0.0, 1.0, v > 0.9); c += film[y * W + x].rgb; } }
-  var hf = 0.0; for (var y = H * 2 / 5; y < H * 3 / 5; y += 2) { for (var x = W * 3 / 8; x < W * 5 / 8; x++) { let d = yl(x + 1, y) - yl(x - 2, y); hf += d * d; } }
-  aux[ST] = s / w; aux[ST + 1u] = hf / f32(W * H) * 40.0; aux[ST + 2u] = pk / w; aux[ST + 3u] = c.r; aux[ST + 4u] = c.g; aux[ST + 5u] = c.b;
+  var hf = 0.0; var hl = 0.0; for (var i = 0u; i < 64u; i++) { hf += aux[ST + 8u + i]; hl += aux[ST + 72u + i]; }
+  aux[ST] = s / w; aux[ST + 1u] = max(hf, 0.0) * 64.0 / max(hl * hl, 1e-3); aux[ST + 2u] = pk / w; aux[ST + 3u] = c.r; aux[ST + 4u] = c.g; aux[ST + 5u] = c.b;
 }

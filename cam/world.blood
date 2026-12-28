@@ -53,7 +53,7 @@ pub struct World {
     pos: V, mv: V, ax: Axes, w: V, held: u64, grip: f64, rest: f64, tr: [f64; 9], shake: f64
     slow_ax: Axes
     // Motors and meters.
-    mm: f64, dig: f64, diop: f64, stop: f64, gain: f64, wr: f64, wb: f64, af_dir: f64, af_best: f64, af_step: f64, af_last: f64, af_wait: f64
+    mm: f64, dig: f64, diop: f64, stop: f64, gain: f64, wr: f64, wb: f64, af_step: f64, af_last: f64, af_mid: f64, af_n: u64, af_up: f64, af_dn: f64, af_ref: f64, af_mm: f64, af_off: f64, af_dir: f64, af_run: u64, af_best: f64, af_at: f64, af_peak: f64, af_lost: bool
     // Power.
     volt: f64, open: f64, dead: f64, low: f64, amps: f64, hurt: V, ph: f64
     // Drum and tape.
@@ -76,7 +76,7 @@ pub fn open(seed: u64, place: u64) -> World {
         knee: 0.0, knee_v: 0.0, lean: 0.0, lean_v: 0.0, bank: 0.0, bank_v: 0.0, air: 0.0, tired: 0.0, stride: 0.7, sure: 1.0, going: 0.0
         pos: v(sx, 1.62, sz), mv: v(0.0, 0.0, 0.0), ax: aim(sy, -0.03, 0.0), w: v(0.0, 0.0, 0.0), held: 1, grip: 1.0, rest: 0.0, tr: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], shake: 0.0
         slow_ax: aim(sy, -0.03, 0.0)
-        mm: 4.6, dig: 1.0, diop: 0.3, stop: 2.0, gain: 1.0, wr: 1.0, wb: 1.0, af_dir: 1.0, af_best: 0.0, af_step: 1.0, af_last: 0.0, af_wait: 0.0
+        mm: 4.6, dig: 1.0, diop: 0.3, stop: 2.0, gain: 1.0, wr: 1.0, wb: 1.0, af_step: 12.0, af_last: 0.0, af_mid: 0.3, af_n: 0, af_up: 0.0, af_dn: 0.0, af_ref: 0.0, af_mm: 4.6, af_off: 0.0, af_dir: 0.0, af_run: 0, af_best: 0.0, af_at: 0.3, af_peak: 0.0, af_lost: false
         volt: 6.5, open: 0.0, dead: 0.0, low: 0.0, amps: 1.0, hurt: v(0.0, 0.0, 0.0), ph: 0.0
         dt_us: 0.0, dv: 0.0, lift: 0.0, lift_v: 0.0, wow: 0.0, w_last: 0.0
         lvl: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0], lvl_t: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], bad: [1.0, 0.0, 0.0, 0.0], him: v(0.0, 0.0, -30.0), him_yaw: 0.0, him_on: false, see: false, unseen: 0.0, seen: 0.0, his: v(0.0, 0.0, 0.0), his_step: 0.0, his_t: 0.0, his_loud: 0.0, taken: 0.0, sag: 0.0, sag_to: 0.0, sag_t: 0.0, him_v: 0.0, him_vt: 0.0, him_face: 0.0
@@ -569,21 +569,9 @@ pub fn field(mut w: World, i: [f64]) {
             w.wr += (std.num.clamp(std.f64.pow(i[15] / std.num.max(i[14], 1e-6), 0.85), 0.45, 2.2) - w.wr) * k
             w.wb += (std.num.clamp(std.f64.pow(i[15] / std.num.max(i[16], 1e-6), 0.85), 0.45, 2.6) - w.wb) * k
         }
-        if p(w, cam.p.AF_MODE) == 0.0 {
-            // It cannot see distance, only whether the middle gets sharper: so it walks uphill, and wanders when there is nothing to see.
-            let sharp: f64 = i[12] / std.num.max(i[11] * i[11], 1e-4)
-            let sm: f64 = w.af_last + (sharp - w.af_last) * 0.35
-            if w.af_step > 0.04 {
-                w.diop += w.af_dir * w.af_step * p(w, cam.p.AF_SPEED) * dt * 3.0
-                if sm > w.af_best { w.af_best = sm } else if sm < w.af_best * 0.93 { w.af_dir = -w.af_dir; w.af_step *= 0.55; w.af_best = sm }
-                w.af_wait += dt
-                if w.af_wait > 4.0 { w.af_step *= 0.97 }
-                if w.diop > 3.3 || w.diop < 0.0 { w.diop = std.num.clamp(w.diop, 0.0, 3.3); w.af_dir = -w.af_dir; w.af_best = sm }
-            } else if sm < w.af_best * 0.55 || sm > w.af_best * 1.9 { w.af_step = 0.6; w.af_best = sm; w.af_wait = 0.0 }
-            w.af_last = sm
-        }
+        if p(w, cam.p.AF_MODE) == 0.0 { focus(mut w, i[12], zoom != 0.0, dt) }
     }
-    if p(w, cam.p.AF_MODE) > 0.5 { w.diop += std.num.clamp(1.0 / p(w, cam.p.FOCUS_M) - w.diop, -4.0 * dt, 4.0 * dt); w.af_step = 0.0 }
+    if p(w, cam.p.AF_MODE) > 0.5 { w.diop += std.num.clamp(1.0 / p(w, cam.p.FOCUS_M) - w.diop, -4.0 * dt, 4.0 * dt); w.af_step = 0.0; w.af_run = 0; w.af_mm = 0.0; w.af_mid = w.diop }
     let mode: u64 = p(w, cam.p.WB_MODE).to_u64()
     if mode == 1 { w.wr = 0.86; w.wb = 1.24 }
     if mode == 2 { w.wr = 1.35; w.wb = 0.72 }
@@ -643,6 +631,80 @@ pub fn field(mut w: World, i: [f64]) {
     put(mut w, 56, w.dig * (if on { 1.136 } else { 1.0 }), sx, sy, p(w, cam.p.CCD_KIND))
     tell(mut w, foot, blow, zoom, dt)
     w.n += 1
+}
+/// Focus as camcorders found it. It cannot see distance, only how sharp the middle is. So the lens trembles, too little to be seen, and the side
+/// that is sharper shows the way. Its steps are counted in cells of blur: the closer the zoom, the finer they are, for then less is sharp at once.
+fn focus(mut w: World, sharp: f64, zooming: bool, dt: f64) {
+    let near: f64 = 3.3
+    // How far the lens turns, in diopters, to spread a point over one more cell.
+    let cell: f64 = std.num.min(6.25 * w.stop / (w.mm * w.mm * 0.66), 0.1)
+    let most: f64 = p(w, cam.p.AF_SPEED) * 1.8 * dt
+    w.af_last += (sharp - w.af_last) * 0.35
+    let sm: f64 = w.af_last
+    w.af_peak = std.num.max(w.af_peak * (1.0 - (if zooming { 0.2 } else { 0.1 }) * dt), sm)
+    // `af_run`: 0 while it feels its way, 1 and 2 while it runs from end to end, 9 while it makes sure.
+    let half: u64 = 7
+    if w.af_run == 9 {
+        // Is this the peak? Then it is less sharp 20 cells to either side.
+        let to: f64 = std.num.clamp(w.af_mid + (if w.af_n < half { 20.0 } else { -20.0 }) * cell, 0.0, near)
+        w.diop += std.num.clamp(to - w.diop, -most, most)
+        if std.f64.abs(to - w.diop) > cell { return }
+        if w.af_n % half >= 3 { w.af_up += sharp / 8.0 }
+        w.af_n += 1
+        if w.af_n < half * 2 { return }
+        w.af_n = 0
+        w.af_lost = true
+        if w.af_up < w.af_ref * 0.75 { w.af_run = 0; w.af_step = 2.5; w.af_peak = w.af_ref } else { w.af_run = 1; w.af_dir = if w.af_mid > 0.8 { 1.0 } else { -1.0 }; w.af_best = 0.0 }
+        return
+    }
+    if w.af_run > 0 {
+        // Nothing showed the way: once from end to end, and back to where it was sharpest. The meter is four fields late.
+        w.diop += w.af_dir * most
+        if sm > w.af_best { w.af_best = sm; w.af_at = w.diop - w.af_dir * most * 4.0 }
+        let end: bool = w.diop <= 0.0 || w.diop >= near
+        w.diop = std.num.clamp(w.diop, 0.0, near)
+        if end { w.af_dir = -w.af_dir; w.af_run += 1 }
+        if w.af_run > 2 || (w.af_best > w.af_ref * 3.0 && sm < w.af_best * 0.35) { w.af_run = 0; w.af_mid = std.num.clamp(w.af_at, 0.0, near); w.af_step = 10.0; w.af_dir = 0.0; w.af_n = 0; w.af_lost = true; w.af_peak = w.af_best }
+        return
+    }
+    if w.af_step < 1.0 {
+        // At rest, until the zoom or the picture changes.
+        let turned: bool = std.f64.abs(std.f64.ln(w.mm / std.num.max(w.af_mm, 0.01))) > 0.05
+        w.af_off = if sm < w.af_ref * 0.6 || sm > w.af_ref * 1.8 { w.af_off + dt } else { 0.0 }
+        if !zooming && !turned && w.af_off < 0.15 { w.af_step = 0.0; return }
+        w.af_step = if w.af_off >= 0.15 { 12.0 } else { 4.0 }
+        w.af_n = 0
+        w.af_dir = 0.0
+        w.af_off = 0.0
+        w.af_lost = false
+    }
+    let swing: f64 = std.num.min(std.num.max(w.af_step * 0.4, 3.0), 0.12 / cell)
+    let to: f64 = std.num.clamp(w.af_mid + (if w.af_n < half { swing } else { -swing }) * cell, 0.0, near)
+    w.diop += std.num.clamp(to - w.diop, -most, most)
+    if std.f64.abs(to - w.diop) > cell * 0.2 { return }
+    let at: u64 = w.af_n % half
+    if at == 0 { if w.af_n < half { w.af_up = 0.0 } else { w.af_dn = 0.0 } }
+    if at >= 3 { if w.af_n < half { w.af_up += sharp } else { w.af_dn += sharp } }
+    w.af_n += 1
+    if w.af_n < half * 2 { return }
+    w.af_n = 0
+    let lead: f64 = (w.af_up - w.af_dn) / std.num.max(w.af_up + w.af_dn, 1e-9)
+    if std.f64.abs(lead) > 0.08 {
+        // Blur dims fine detail about as it spreads it, so the lead also tells roughly how far there is to go.
+        let dir: f64 = if lead > 0.0 { 1.0 } else { -1.0 }
+        w.af_step = if w.af_dir == 0.0 || dir == w.af_dir { std.num.min(w.af_step * 1.8, 120.0) } else { w.af_step * 0.4 }
+        w.af_dir = dir
+        w.af_step = std.num.min(w.af_step, 0.8 * swing / std.f64.abs(lead))
+        w.af_mid = std.num.clamp(w.af_mid + dir * std.num.min(w.af_step * cell, 0.25), 0.0, near)
+    } else {
+        w.af_step *= 0.5
+        // A wide lens is sharp at any distance. It rests where most things are, 3 m away.
+        if cell > 0.03 { w.af_mid += (0.33 - w.af_mid) * 0.5 }
+    }
+    if zooming { w.af_step = std.num.max(w.af_step, 2.5) }
+    // Much less sharp than it has been: it may be lost.
+    if w.af_step < 5.0 && sm < w.af_peak * 0.3 && !w.af_lost && !zooming && cell < 0.05 { w.af_run = 9; w.af_up = 0.0; w.af_ref = sm; w.af_step = 5.0 }
+    if w.af_step < 1.0 { w.af_ref = sm; w.af_mm = w.mm; w.af_off = 0.0 }
 }
 fn steadied(w: World) -> Axes {
     // The prism in front can only bend so far.
