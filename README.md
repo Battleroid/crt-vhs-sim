@@ -70,9 +70,17 @@ You have weight: each step drops into the knees, starts and stops take a stride,
 | L | Fade out or in (digital) | P | Take a still (digital) |
 | | | Tab | All its settings |
 
-The settings cover the person, lens, chip, circuits, battery, recorder, microphone, and place, and there are eighteen ready-made walks. The date in the picture uses a plain system font. To use your own, save it as `web/fonts/stamp.ttf`, which Git ignores. The picture above uses [Analog Mono](https://gleeson.itch.io/analog-mono) by Andrew Gleeson.
+The settings cover the person, lens, chip, circuits, battery, recorder, microphone, and place. Three lists set them for you, in any combination:
 
-**A digital camcorder** is in the same list of walks, in eight kinds: an ordinary one of about 2000, one with three chips, a small cheap one, and others in the dark, with dirty heads, or with an effect on. The picture becomes numbers, is packed five to one as DV did it, and goes on a tape in 10 tracks a frame. A signal too weak to read leaves blocks of the last picture standing. A dirty head freezes every other band.
+- **Scenario:** where you are, and in what light. Six are in the mall and two in the dream.
+- **Camcorder:** full-size VHS, VHS-C, a cheap VHS-C, MiniDV, MiniDV with three chips, a pocket-size MiniDV, or Digital8.
+- **Condition:** in good order, a dying battery, dropped before, a greasy lens, a hot car, worn motors, or the wrong white balance. VHS adds a dirty head, a worn-out tape, and EP speed. Digital adds a dirty head, LP on an old tape, and two effects.
+
+**Reset all** puts every setting back to how the page started, on the bench and on a walk.
+
+The date in the picture uses a plain system font. To use your own, save it as `web/fonts/stamp.ttf`, which Git ignores. The picture above uses [Analog Mono](https://gleeson.itch.io/analog-mono) by Andrew Gleeson.
+
+**Digital camcorders** of about 2000 have another recorder inside. The picture becomes numbers, is packed five to one as DV did it, and goes on a tape in 10 tracks a frame. A signal too weak to read leaves blocks of the last picture standing. A dirty head freezes every other band.
 
 ![Four frames from digital camcorders: the camera's own screen, a frame from the tape, a dirty head, and night vision in green](docs/images/digital.jpg)
 
@@ -83,7 +91,7 @@ The settings cover the person, lens, chip, circuits, battery, recorder, micropho
 
 **Night vision** moves the filter that keeps infrared out of the chip aside and lights an infrared lamp. The picture is black and white, because the dyes that make colors do not stop infrared. Leaves turn white, and eyes shine. A slider adds the green that some makers put in on purpose.
 
-**A dream** is the other place to walk: a hotel corridor that does not end until you turn around, a hall of warm shallow water, and a street of houses that stands indoors. Pick it from the list of walks, or find the door at the end of the passage behind the shops.
+**A dream** is the other place to walk: a hotel corridor that does not end until you turn around, a hall of warm shallow water, and a street of houses that stands indoors. Pick it from the scenarios, or find the door at the end of the passage behind the shops.
 
 ![The dream and night vision: a small room standing in a flooded tiled hall, an indoor street under a painted sky, a tall figure with shining eyes in the hotel corridor, and the mall in infrared](docs/images/dream.jpg)
 

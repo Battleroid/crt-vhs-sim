@@ -80,7 +80,7 @@ night_cut|cam_night|Infrared the usual filter lets by|%|0|100|0.4
 rec_dv|cam_deck|Recorder||0|1|0|Analog,Digital (DV)
 gyro_bw|cam_deck|Drum servo bandwidth|Hz|0.3|20|9
 gyro|cam_deck|Turning drags on the drum|%|0|400|100
-drum_rate|cam_deck|Drum turns|1/s|20|60|45
+drum_rate|cam_deck|Drum turns|1/s|20|160|45
 shock_lift|cam_deck|Tape jumps off the head|um/g|0|1|0.05
 shock_hz|cam_deck|Tape rings at|Hz|20|600|110
 wow_shake|cam_deck|Shaking pulls the tape|%|0|400|100
