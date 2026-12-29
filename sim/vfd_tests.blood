@@ -1,0 +1,58 @@
+namespace sim.vfd
+fn lights(set: [f64], secs: f64, win: f64) -> Vec<f32> {
+    let q: Vfd = open()
+    let o: Vec<f32> = Vec.filled<f32>(1408, 0.0)
+    let m: Lit = figures(face(1, 1.0, true, 754.0, 0, false, 0.0, 0.0, 0.0, false, 0.0))
+    let n: u64 = (secs * 60.0).to_u64()
+    for _i in 0..n { glow(mut q, set, m, m, 0.016667, 0.016667, win, mut o) }
+    o
+}
+fn at(o: [f32], g: u64, s: u64) -> f64 { o[g * SEGS + s].to_f64() }
+test "a tube warms up, shows its figures, and leaves the rest dark" {
+    let v: Vec<f64> = sim.p.defaults()
+    let cold: Vec<f32> = lights(v, 0.02, 0.1)
+    let o: Vec<f32> = lights(v, 2.0, 0.1)
+    // 0:12:34: the fourth digit is a 2, which has no stroke c.
+    assert at(o, 4, 0) > 3.0
+    assert at(o, 4, 2) < at(o, 4, 0) * 0.001
+    assert at(cold, 4, 0) < at(o, 4, 0) * 0.05
+    assert o[LEN + 1].to_f64() > 880.0 && o[LEN + 1].to_f64() < 960.0
+}
+test "cold wires are dim, slow meshes leave ghosts, and no bias leaks" {
+    let v: Vec<f64> = sim.p.defaults()
+    let o: Vec<f32> = lights(v, 2.0, 0.1)
+    v[sim.p.VFD_FIL] = 1.6
+    let dim: Vec<f32> = lights(v, 3.0, 0.1)
+    assert at(dim, 4, 0) < at(o, 4, 0) * 0.5 && at(dim, 4, 0) > 0.0
+    v[sim.p.VFD_FIL] = 3.0
+    v[sim.p.VFD_FALL] = 200.0
+    let slow: Vec<f32> = lights(v, 2.0, 0.1)
+    // The digit after it is a 3, which has a stroke c.
+    assert at(slow, 4, 2) > at(o, 4, 0) * 0.02
+    v[sim.p.VFD_FALL] = 5.0
+    v[sim.p.VFD_BIAS] = 0.0
+    let bad: Vec<f32> = lights(v, 2.0, 0.1)
+    assert at(bad, 1, 2) > 0.001 && at(o, 1, 2) < 0.0001
+}
+test "the digits take turns" {
+    let v: Vec<f64> = sim.p.defaults()
+    let q: Vfd = open()
+    q.temp = 920.0
+    let o: Vec<f32> = Vec.filled<f32>(1408, 0.0)
+    let m: Lit = figures(face(1, 1.0, true, 754.0, 0, false, 0.0, 0.0, 0.0, false, 0.0))
+    let most: u64 = 0
+    for _i in 0..40u64 {
+        glow(mut q, v, m, m, 0.0002, 0.0002, 0.0002, mut o)
+        let lit: u64 = 0
+        for g in 0..GRIDS { let any: bool = false; for s in 0..SEGS { if at(o, g, s) > 1.0 { any = true } }; if any { lit += 1 } }
+        most = std.num.max(most, lit)
+    }
+    assert most > 0 && most <= 2
+    assert std.f64.abs(there(0.0, 10.0, 0.3, 0.25, 1.0) - 0.25) < 0.001
+}
+test "the letters are what they should be" {
+    let q: Lit = words(1, 1.0, true, 754.0, 0, false, 0.0, 0.0, 0.0, false, 0.0)
+    // An L in "> PLAY" is a stroke down and one along the foot; the T of nothing is not there.
+    assert q.m[6] == letter(76) && letter(76) == 33320633377
+    assert q.m[1] == letter(48) && q.m[5] == letter(49) && q.m[7] == letter(50)
+}

@@ -36,7 +36,7 @@ pub struct Ear {
     pub pos: f64, pub err: f64, wpos: f64, sp: f64, rng: u64, stale: bool, loss: f64
     l: Fm, r: Fm, air: Fm
     field: f64, head: u64, jump: f64, dc: f64, rec_lp: f64
-    whine: f64, hum: f64, drum: f64, cap: f64, drill: f64, gsm: f64, burst: f64, dim: f64
+    whine: f64, hum: f64, drum: f64, cap: f64, drill: f64, gsm: f64, burst: f64, dim: f64, vu: [f64; 2]
     n1: f64, n2: f64, n3: f64, click: f64, click_ph: f64, click_hz: f64, was_mode: f64, was_scan: f64, was_load: f64, was_power: f64, moving: f64
     hp1: f64, hp2: f64, lo1: f64, lo2: f64, lvl: f64, clock: f64
 }
@@ -48,7 +48,7 @@ pub fn open(sr: f64, tracks: u64) -> Ear {
         pos: 0.0, err: 0.0, wpos: 0.0, sp: 0.0, rng: 88172645463325252, stale: true, loss: 1.0
         l: fm(88172645463325252), r: fm(1234567891011121), air: fm(9876543210123457)
         field: 0.0, head: 0, jump: 0.0, dc: 0.0, rec_lp: 0.0
-        whine: 0.0, hum: 0.0, drum: 0.0, cap: 0.0, drill: 0.0, gsm: 0.0, burst: 0.0, dim: 0.0
+        whine: 0.0, hum: 0.0, drum: 0.0, cap: 0.0, drill: 0.0, gsm: 0.0, burst: 0.0, dim: 0.0, vu: [0.0, 0.0]
         n1: 0.0, n2: 0.0, n3: 0.0, click: 0.0, click_ph: 0.0, click_hz: 300.0, was_mode: 0.0, was_scan: 0.0, was_load: 0.0, was_power: 1.0, moving: 0.0
         hp1: 0.0, hp2: 0.0, lo1: 0.0, lo2: 0.0, lvl: 0.0, clock: 0.0
     }
@@ -341,6 +341,10 @@ pub fn run(mut e: Ear, inp: [f32], mut out: [f32]) {
                 dr = b * std.num.min(e.r.env, 2.0) / 0.64
             }
         } else if e.v[sim.p.VCR_IN] > 0.5 && !rec { dl = mono; dr = mono }
+        // The meters jump up and sink back.
+        let sink: f64 = 1.0 - 9.0 * dt
+        e.vu[0] = std.num.max(std.f64.abs(dl), e.vu[0] * sink)
+        e.vu[1] = std.num.max(std.f64.abs(dr), e.vu[1] * sink)
         // To the set: by wire, or on a carrier 4.5 MHz above the picture's, which leans on that one to be heard.
         let tv: f64 = 0.5 * (dl + dr)
         if tuner {

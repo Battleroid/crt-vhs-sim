@@ -120,6 +120,26 @@ namespace sim.api
     sim.audio.run(mut e, inp, mut out)
     std.hot.box_put<sim.audio.Ear>(h, move e)
 }
+/// The deck's display after `q[0]` seconds of the room's time and `q[1]` of the tube's, seen for `q[2]` of those. Then whether a tape is in, how loud left and right are,
+/// and the time of day in seconds.
+@export("cv_vfd") pub fn cv_vfd(h: u64, q: [f64], mut o: [f32]) {
+    let w: sim.state.World = std.hot.box_take<sim.state.World>(h)
+    let known: bool = w.v[sim.p.VFD_CLOCK] > 0.5
+    let hifi: bool = w.v[sim.p.A_TRACK] > 0.5
+    let secs: f64 = w.deck.x / 59.94
+    let dots: bool = w.v[sim.p.VFD_KIND] > 0.5
+    let m: sim.vfd.Lit = if dots { sim.vfd.words(w.deck.mode, w.v[sim.p.PLAY_SPEED], q[3] > 0.5, secs, w.deck.play_kind, hifi, q[4], q[5], q[6], known, w.vfd.up) } else { sim.vfd.figures(sim.vfd.face(w.deck.mode, w.v[sim.p.PLAY_SPEED], q[3] > 0.5, secs, w.deck.play_kind, hifi, q[4], q[5], q[6], known, w.vfd.up)) }
+    let usual: sim.vfd.Lit = if dots { sim.vfd.words(0, 1.0, false, 0.0, 0, false, 0.0, 0.0, 43200.0, true, 0.0) } else { sim.vfd.figures([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) }
+    sim.vfd.glow(mut w.vfd, w.v, m, usual, q[1], q[0], std.num.max(q[2], 1e-7), mut o)
+    std.hot.box_put<sim.state.World>(h, move w)
+}
+/// How loud the deck's two channels are, for its meters.
+@export("cv_ear_level") pub fn cv_ear_level(h: u64, mut o: [f64]) {
+    let e: sim.audio.Ear = std.hot.box_take<sim.audio.Ear>(h)
+    o[0] = e.vu[0]
+    o[1] = e.vu[1]
+    std.hot.box_put<sim.audio.Ear>(h, move e)
+}
 /// How strong each source reaches the sound's wires: dimmer, drill, phone, CB, oven.
 @export("cv_near") pub fn cv_near(h: u64, mut o: [f64]) {
     let w: sim.state.World = std.hot.box_take<sim.state.World>(h)

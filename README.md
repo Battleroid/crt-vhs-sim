@@ -32,6 +32,7 @@ It opens with a few plain choices. **Show all the controls** brings up the whole
 - **Use your own video.** Show the whole picture with bars, or crop it to fill the TV, zoom in, and choose which part to keep. A file goes on the tape by itself, sound and all, so wear, tracking, and everything else works on it.
 - **Save it as a new video.** Your whole video goes through the tape, the cables, and the tube as you have set them, and comes out as an MP4 of the screen with the TV's sound. It takes longer than watching it. Use a current Chrome or Edge.
 - **Copy the tape.** Each copy plays the tape into a second deck, so losses add up from copy to copy, as they did.
+- **Read the deck.** Its display is a simulated vacuum fluorescent tube: hot wires, a mesh over each digit, and glowing powder. It shows the counter, the transport, and sound levels, and flashes 12:00 until you set the clock. Choose the glass with figures and signs, or a dot matrix that spells it out in words. Click it for its voltages, timing, and age. In slow motion you can watch the digits take turns.
 - **Pause it.** With two heads the still picture has a torn band. Give the deck four and it is clean.
 - **Feed it.** Use test patterns, your own videos, a camera or screen, or a broadcast from the antenna, in NTSC or PAL, with sound.
 
@@ -40,13 +41,15 @@ It opens with a few plain choices. **Show all the controls** brings up the whole
 | Space | Play or pause | X | Pull everything apart |
 | S | Stop | D | Degauss |
 | R | Record | H | Hide the panels |
-| O | Open the cases | 1 to 6 | Change the view |
+| O | Open the cases | 1 to 7 | Change the view |
 
-There are 32 ready-made setups. The page opens with the cleanest: a quiet tape, a deck in perfect order, and a good cable. Here are six:
+There are 33 ready-made setups. The page opens with the cleanest: a quiet tape, a deck in perfect order, and a good cable. Here are six:
 
 ![Six TV screens showing the same sunset](docs/images/setups.jpg)
 
 *Top: a new tape, a worn rental tape, tracking off. Bottom: reflections between tall buildings, a magnet on the glass, a 1965 set with its convergence off.*
+
+![The deck's display with figures and as a dot matrix, in good order and after thirty years: dim, uneven, and with ghosts of the next digit](docs/images/display.jpg)
 
 ![The deck with its lid off, showing the drum, the tape path, and the circuit board](docs/images/tape-path.jpg)
 

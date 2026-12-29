@@ -3,7 +3,7 @@ export class Sound {
   constructor(g) { this.g = g; this.near = g.sim.alloc(64); this.scan = g.sim.alloc(64); this.lum = null; this.beam = 0; this.dubs = []; }
   async start() {
     if (this.ctx) return this.ctx.resume(); const c = this.ctx = new AudioContext({ latencyHint: 'interactive' }); await c.audioWorklet.addModule('worklet.js'); const module = await WebAssembly.compileStreaming(fetch('sim.wasm')).catch(async () => WebAssembly.compile(await (await fetch('sim.wasm')).arrayBuffer()));
-    this.node = new AudioWorkletNode(c, 'ear', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { module, tracks: this.g.tracks, np: this.g.sim.params.length } }); this.node.connect(c.destination); this.node.onprocessorerror = () => { this.failed = true; }; this.tell(this.g.look(), 1, 9); for (const d of this.dubs) this.node.port.postMessage(d); this.dubs = []; return c.resume();
+    this.node = new AudioWorkletNode(c, 'ear', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { module, tracks: this.g.tracks, np: this.g.sim.params.length } }); this.node.connect(c.destination); this.node.port.onmessage = ({ data }) => { this.level = data; this.heard = performance.now(); }; this.node.onprocessorerror = () => { this.failed = true; }; this.tell(this.g.look(), 1, 9); for (const d of this.dubs) this.node.port.postMessage(d); this.dubs = []; return c.resume();
   }
   dub(from, n, pattern, sound = true) { if (!from && n > 500) this.dubs = []; this.tell(this.g.look(), 1, 9); this.post({ dub: [from, n, pattern, sound ? 1 : 0] }); }
   /** Sound laid on the tape from its start, left and right by turns at 48 kHz; and the tape copied, up to a track. */

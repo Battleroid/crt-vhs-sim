@@ -69,9 +69,10 @@ pub struct World {
     pub sc: f64          // subcarrier phase, cycles
     pub fu: f64
     pub s: Vec<Sim>
+    pub vfd: sim.vfd.Vfd
 }
 pub fn open(tracks: u64) -> World {
-    World { v: sim.p.defaults(), deck: sim.mech.open(tracks), set: sim.tube.open(), air: sim.noise.open(), things: sim.noise.home(), t: Vec.filled<f32>(T_LEN, 0.0), knots: Vec.filled<f32>(4096, 0.0), scans: Vec.filled<f32>(64, 0.0), stale: true, n0: 0.0, block: 0, sc: 0.0, fu: 0.0, s: [] }
+    World { v: sim.p.defaults(), deck: sim.mech.open(tracks), set: sim.tube.open(), air: sim.noise.open(), things: sim.noise.home(), t: Vec.filled<f32>(T_LEN, 0.0), knots: Vec.filled<f32>(4096, 0.0), scans: Vec.filled<f32>(64, 0.0), stale: true, n0: 0.0, block: 0, sc: 0.0, fu: 0.0, s: [], vfd: sim.vfd.open() }
 }
 fn wrap(x: f64) -> f64 { x - std.f64.floor(x) }
 fn db(x: f64) -> f64 { std.f64.pow(10.0, x / 20.0) }

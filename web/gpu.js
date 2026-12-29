@@ -49,7 +49,7 @@ class Gpu {
     if (d.features.has('timestamp-query')) { this.qs = d.createQuerySet({ type: 'timestamp', count: 8 }); this.qb = d.createBuffer({ size: 64, usage: 0x204 }); this.qr = d.createBuffer({ size: 64, usage: 9 }); }
   }
   setPic(tex) { this.pic = tex; const B = this.B_; this.gSig = this.bg(this.sigL, B('P'), B('R'), B('T'), B('L'), B('tape'), { buffer: this.bufs.W, size: 32 }, tex.createView(), this.linear); }
-  set(k, v) { const { x, at } = this.sim; this.sim.v[at[k]] = v; if (k === 'tube') { x.cv_tube(this.h, v, this.sim.op, at.exposure + 1); const o = new Float64Array(x.memory.buffer, this.sim.op, at.exposure + 1); this.sim.v = [...o]; } else x.cv_set(this.h, at[k], v); }
+  set(k, v) { const { x, at } = this.sim; this.sim.v[at[k]] = v; if (k === 'tube') { x.cv_tube(this.h, v, this.sim.op, this.sim.params.length); const o = new Float64Array(x.memory.buffer, this.sim.op, this.sim.params.length); this.sim.v = [...o]; } else x.cv_set(this.h, at[k], v); }
   get(k) { return this.sim.v[this.sim.at[k]]; }
   deck(m) { this.deckMode = m; this.sim.x.cv_deck(this.h, m); }
   look() { const { x, op } = this.sim; x.cv_look(this.h, op, 11); return [...new Float64Array(x.memory.buffer, op, 11)]; }

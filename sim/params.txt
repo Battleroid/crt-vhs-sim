@@ -176,3 +176,16 @@ a_deck|audio|Deck noise||0|1|1|Off,On
 room|cabinet|Room light|lux|0|2000|60
 shutter|cabinet|Exposure time (eye about 14)|ms|0|100|14
 exposure|cabinet|Camera exposure|EV|-6|6|0.8
+# the deck's display
+vfd_kind|display|Glass||0|1|0|Figures and signs,Dot matrix
+vfd_clock|display|Clock||0|1|0|Never set,Right
+vfd_anode|display|Segment and mesh supply|V|0|60|28
+vfd_fil|display|Hot wires|V|0|7|3
+vfd_fed|display|Wires fed with||0|1|0|Alternating current,Direct current
+vfd_bias|display|Cutoff bias|V|0|15|5
+vfd_scan|display|Turns a second|Hz|2|2000|120
+vfd_blank|display|Dark between digits|us|0|800|60
+vfd_fall|display|Mesh lets go in|us|0|500|12
+vfd_dim|display|Dimmer|%|1|100|100
+vfd_hours|display|Hours lit|h|0|100000|3000
+vfd_filter|display|Window in front||0|2|1|None,Smoked,Blue-green
