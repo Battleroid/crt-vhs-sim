@@ -76,7 +76,7 @@ def bench():
     f('microwave_plate',f'cyl(.13,.006,segs=36) | move(-.062,-.025,.034)','glass','microwave','Turntable'); f('microwave_feet',join(*[C('z',(sx*.18,sy*.12,.0055),.012,.011,12) for sx in(-1,1) for sy in(-1,1)]),'rubber','microwave','Microwave feet')
     # plugs: origin on the jack's mating plane, pointing -Y (glTF +Z)
     tail=lambda r,y:f'tube([(0,{y},0),(0,{y+.05},0)],r={r},segs=10)'
-    for c,m,gr in(('yellow','yellow','cable'),('white','pwhite','audio'),('red','red','audio')):
+    for c,m,gr in(('yellow','yellow','cable'),):
         n='rca_plug_'+c
         p(n,mv(rv([(.0043,-.003),(.0052,-.003),(.0052,.006),(.0062,.007),(.0062,.022),(.0040,.030),(.0030,.040),(0,.040),(0,.004),(.0043,.004),(.0043,-.003)],20)+' | rot(-90,0,0)',0,0,0),m,f'RCA plug, {c}','plug',gr,O,(0,-1,0))
         f(n+'_pin',f'tube([(0,.006,0),(0,-.0075,0),(0,-.0085,0)],r=[.0012,.0012,.0006],segs=10)','gold',n,'Center pin'); f(n+'_cable',tail(.0024,.0395),'rubber',n,'Cable stub')
@@ -84,8 +84,6 @@ def bench():
     f('svideo_plug_grip',rv([(0,.001),(.0072,.001),(.0072,.018),(.0045,.024),(.0035,.034),(0,.034)],22)+' | rot(-90,0,0)','black','svideo_plug','Grip'); f('svideo_plug_cable',tail(.0028,.0335),'rubber','svideo_plug','Cable stub')
     p('f_plug',join(cut(f'cyl(.0066,.009,axis=y,segs=6) | move(0,-.0015,0)',C('y',(0,-.003,0),.0049,.008,20)),C('y',(0,.010,0),.0042,.014,18),C('y',(0,-.005,0),.0006,.018,6)),'zinc','F plug (75 ohm coax)','plug','antenna',O,(0,-1,0)); f('f_plug_cable',tail(.0034,.0165),'black','f_plug','Coax stub')
     # hand tools lie along Y, tip toward -Y
-    p('screwdriver',mv(rv([(0,0),(.010,0),(.014,.006),(.014,.030),(.010,.075),(.013,.088),(.009,.100),(0,.100)],8)+' | rot(-90,0,0)',0,.0,.0140),'red','Screwdriver')
-    f('screwdriver_shaft',join(C('y',(0,-.055,.0140),.003,.115,10),B(-.0032,.0032,-.120,-.110,.0133,.0147)),'steel','screwdriver','Blade')
     p('cleaning_swab',C('y',(0,.0,.004),.0013,.14,8),'pwhite','Cleaning swab','prop','heads')
     f('cleaning_swab_tip',f'sphere(.0038,segs=12) | scale(1,2,.95) | move(0,-.072,.004)','ceramic','cleaning_swab','Chamois tip')
     d.extra['_note']='Every prop is modeled around its own origin (its resting point), so they overlap in this file. Move each with its `with` children.'

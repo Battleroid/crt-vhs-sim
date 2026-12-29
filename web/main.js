@@ -193,7 +193,7 @@ const cases = (o) => { sc.openTo = o ? 1 : 0; $('#open').setAttribute('aria-pres
 const xy = (e) => [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2]; const fingers = new Map(); let hold = null, hover = 0;
 /** Where a held thing is under the pointer: against the glass when over the screen, else on the table. */
 function under(e, lift) { const [a, b] = xy(e), d = sc.ray(a, b), o = sc.eye, s = sc.tubeInfo.screen; if (lift && d[2] < -.05) { const t = (sc.tvPos[2] + lift - o[2]) / d[2], p = V.add(o, V.mul(d, t)); if (Math.abs(p[0] - sc.tvPos[0]) < s[0] * .62 && Math.abs(p[1] - sc.tvPos[1]) < s[1] * .62) return p; } if (d[1] > -.02) return null; const p = V.add(o, V.mul(d, -o[1] / d[1])); return [Math.max(-.93, Math.min(.93, p[0])), 0, Math.max(-.8, Math.min(.42, p[2]))]; }
-const LIFT = { magnet_bar: .03, magnet_ring: .03, degauss_wand: .07, cleaning_swab: .02, phone_gsm: .03, screwdriver: .02 };
+const LIFT = { magnet_bar: .03, magnet_ring: .03, degauss_wand: .07, cleaning_swab: .02, phone_gsm: .03 };
 function down(e) {
   if (walk?.up && !walk.bench) return walk.grab(e);
   view.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); fly = null; if (fingers.size > 1) { hold = { kind: 'pinch' }; return; } const h = e.button ? null : sc.pick(...xy(e)), p = h?.part; hold = { kind: e.button || e.shiftKey ? 'pan' : 'turn', x: e.clientX, y: e.clientY, h, far: 0 }; if (e.button || e.shiftKey) return;

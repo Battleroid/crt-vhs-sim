@@ -36,6 +36,8 @@ export class Mall {
   /** Lets light wander for `n` more places. The first round is rough, and each one after it finer. */
   bake(q, n) { const w = new Uint32Array(64 * 16); let i = 0; q.setPipeline(this.pipes.bake); while (n > 0 && i < 16) { const c = Math.min(n, this.total - this.place, 65535 * 64); w.set([this.place, c, this.pass, 0], i * 64); q.setBindGroup(0, this.group, [i * 256]); q.dispatchWorkgroups(Math.ceil(c / 64)); this.place += c; n -= c; i++; if (this.place >= this.total) { this.place = 0; this.pass++; } } this.g.device.queue.writeBuffer(this.b.k, 0, w); }
   async settle(passes, tell) { const d = this.g.device; for (let i = 0; i < passes * 4; i++) { const c = d.createCommandEncoder(), q = c.beginComputePass(); this.bake(q, Math.ceil(this.total / 4)); q.end(); d.queue.submit([c.finish()]); await d.queue.onSubmittedWorkDone(); tell?.((i + 1) / passes / 4); } }
+  /** Some of that, for a place nobody is in yet. */
+  shine(n) { const d = this.g.device, c = d.createCommandEncoder(), q = c.beginComputePass(); this.bake(q, n); q.end(); d.queue.submit([c.finish()]); }
   /** One field of the chip. `u` has been filled. */
   field(spare = 0) {
     const d = this.g.device, u = this.u, H = this.rows / 2; u[0] = W; u[1] = H; u[2] = this.rows; u[85] = this.root; this.mats.forEach((m, i) => u.set([...m.c, m.r], 256 + i * 4)); d.queue.writeBuffer(this.b.u, 0, u); const c = d.createCommandEncoder(), q = c.beginComputePass(); q.setBindGroup(0, this.group, [0]); const go = (e, ...n) => { q.setPipeline(this.pipes[e]); q.dispatchWorkgroups(...n); }; const z = Math.ceil(this.total / 64), zx = Math.min(z, 4096);
