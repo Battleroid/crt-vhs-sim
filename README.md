@@ -80,6 +80,8 @@ The settings cover the person, lens, chip, circuits, battery, recorder, micropho
 
 **The place, no camera** (Z) shows what the camcorder is pointed at before any of it: no lens, chip, circuits, tape, or TV. You still walk, zoom, and light the lamp, and the recording goes on. Press Z again to go back.
 
+**Light bounces** between everything in both places, and the camera's lamp lights up what is around its beam. To save time on a slow graphics card, switch off **Fine shade and lamp bounce** under The place.
+
 **Reset all** puts every setting back to how the page started, on the bench and on a walk.
 
 The date in the picture uses a plain system font. To use your own, save it as `web/fonts/stamp.ttf`, which Git ignores. The picture above uses [Analog Mono](https://gleeson.itch.io/analog-mono) by Andrew Gleeson.

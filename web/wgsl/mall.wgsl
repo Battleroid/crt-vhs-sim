@@ -8,7 +8,7 @@ struct Surf { al: vec3f, em: vec3f, n: vec3f, ro: f32, sp: f32, g: u32 }
 @group(0) @binding(3) var<storage, read> verts: array<vec4f>;   // place and its light's place; normal
 @group(0) @binding(4) var<storage, read> tris: array<u32>;      // four each: corners and material; then the tree's order
 @group(0) @binding(5) var<storage, read_write> lit: array<u32>; // eight groups for each place
-@group(0) @binding(6) var<storage, read_write> now: array<u32>; // all of them together, as they burn now
+@group(0) @binding(6) var<storage, read_write> now: array<u32>; // all of them together, as they burn now; their infrared; and how open each place is
 @group(0) @binding(7) var<storage, read> own: array<u32>;       // whose place it is
 @group(0) @binding(8) var<storage, read_write> film: array<vec4f>;
 @group(0) @binding(9) var<storage, read_write> aux: array<f32>;
@@ -18,8 +18,10 @@ struct Surf { al: vec3f, em: vec3f, n: vec3f, ro: f32, sp: f32, g: u32 }
 @group(0) @binding(13) var osd: texture_2d<f32>;
 @group(0) @binding(14) var out: texture_storage_2d<rgba16float, write>;
 const PI = 3.14159265; const NB = NBOX; const NT = NTRI; const NP = NPLACE; const NL = NLAMP; const FAR = 1e9;
-var<private> seed: u32; var<private> bare = false; var<private> far = 0.0; // without a camera; how far off the first thing is
+var<private> seed: u32; var<private> turn = 0u; var<private> own_seed = 0u; var<private> bare = false; var<private> far = 0.0; // without a camera; how far off the first thing is
 fn rnd() -> f32 { seed = seed * 747796405u + 2891336453u; let w = ((seed >> ((seed >> 28u) + 4u)) ^ seed) * 277803737u; return f32((w >> 22u) ^ w) * (1.0 / 4294967296.0); }
+/// Two lots that spread evenly from one turn to the next, so that a few of them do the work of many.
+fn lots(k: u32) -> vec2f { let h = mixh(own_seed ^ (k * 7919u + 1u)); return vec2f(vec2u(h, mixh(h)) + turn * vec2u(3242174889u, 2447445414u)) / 4294967296.0; }
 fn mixh(v: u32) -> u32 { let s = v * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
 fn h2(p: vec2f) -> f32 { return f32(mixh((bitcast<u32>(i32(floor(p.x))) * 7919u) ^ mixh(bitcast<u32>(i32(floor(p.y))) + 91u)) >> 8u) / 16777216.0; }
 fn vn(p: vec2f) -> f32 { let f = fract(p); let q = f * f * (3.0 - 2.0 * f); let i = floor(p); return mix(mix(h2(i), h2(i + vec2f(1, 0)), q.x), mix(h2(i + vec2f(0, 1)), h2(i + vec2f(1, 1)), q.x), q.y); }
@@ -109,28 +111,42 @@ fn ired(a: vec3f) -> f32 { let m = max(a.r, max(a.g, a.b)); let l = min(a.r, min
 fn dims(i: u32, f: u32) -> vec2u { let e = boxes[i * 4u + 1u].xyz - boxes[i * 4u].xyz; let fine = f32(u32(boxes[i * 4u + 1u].w) >> 10u); let a = f >> 1u; var l = vec2f(e[(a + 1u) % 3u], e[(a + 2u) % 3u]); if (boxes[i * 4u].w > 255.5 && f == 0u) { l = vec2f(e.x * 3.14159, e.y); } return max(vec2u(ceil(l * fine - 1e-4)) + 1u, vec2u(2)); }
 fn at(i: u32, f: u32) -> i32 { if (f < 4u) { return i32(boxes[i * 4u + 2u][f]); } return i32(boxes[i * 4u + 3u][f - 4u]); }
 fn nw(q: u32) -> vec4f { return vec4f(unpack(now[q]), bitcast<f32>(now[NP + q])); }
+/// The stored places around what was hit, and how much each counts.
+struct Near { q: vec4u, w: vec4f }
+fn around(h: Hit) -> Near {
+  if (h.id >= NB) { let j = (h.id - NB) * 4u; return Near(vec4u(u32(verts[tris[j] * 2u].w), u32(verts[tris[j + 1u] * 2u].w), u32(verts[tris[j + 2u] * 2u].w), 0u), vec4f(1.0 - h.a - h.b, h.a, h.b, 0.0)); }
+  let o = at(h.id, h.f); if (o < 0) { return Near(vec4u(0), vec4f(0)); } let n = dims(h.id, h.f); let g = clamp(vec2f(h.a, h.b), vec2f(0), vec2f(1)) * vec2f(n - 1u); let i = min(vec2u(g), n - 2u); let f = g - vec2f(i); let q = u32(o) + i.y * n.x + i.x; return Near(vec4u(q, q + 1u, q + n.x, q + n.x + 1u), vec4f((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y));
+}
 /// The light that falls on what was hit, from everywhere, as a mean brightness; its infrared comes last.
-fn light(h: Hit) -> vec4f {
-  if (h.id >= NB) { let j = (h.id - NB) * 4u; return nw(u32(verts[tris[j] * 2u].w)) * (1.0 - h.a - h.b) + nw(u32(verts[tris[j + 1u] * 2u].w)) * h.a + nw(u32(verts[tris[j + 2u] * 2u].w)) * h.b; }
-  let o = at(h.id, h.f); if (o < 0) { return vec4f(0); } let n = dims(h.id, h.f); let g = clamp(vec2f(h.a, h.b), vec2f(0), vec2f(1)) * vec2f(n - 1u); let i = min(vec2u(g), n - 2u); let f = g - vec2f(i); let q = u32(o) + i.y * n.x + i.x; return mix(mix(nw(q), nw(q + 1u), f.x), mix(nw(q + n.x), nw(q + n.x + 1u), f.x), f.y);
+fn light(h: Hit) -> vec4f { let a = around(h); return nw(a.q.x) * a.w.x + nw(a.q.y) * a.w.y + nw(a.q.z) * a.w.z + nw(a.q.w) * a.w.w; }
+// The places are too far apart for the shade under a bench. So each also keeps how open it is: 1 where nothing is near, and less where things are, by their paint.
+// A ray from the very spot that is seen says how open that spot is, and the stored light is scaled by the difference.
+const REACH = 1.2;
+fn openat(h: Hit, o: vec3f, d: vec3f) -> vec3f { if (h.t >= REACH || isglass(h)) { return vec3f(1); } let k2 = h.t * h.t / (REACH * REACH); return mix(surf(h, o, d).al, vec3f(1), k2 * k2); }
+fn facing(h: Hit, n: vec3f) -> vec3f { if (h.id >= NB || (boxes[h.id * 4u].w > 255.5 && h.f == 0u)) { return n; } var m = vec3f(0); m[h.f >> 1u] = select(-1.0, 1.0, (h.f & 1u) == 1u); return m; }
+fn shade(h: Hit, p: vec3f, n: vec3f) -> vec4f {
+  let a = around(h); let s = unpack(now[2u * NP + a.q.x]) * a.w.x + unpack(now[2u * NP + a.q.y]) * a.w.y + unpack(now[2u * NP + a.q.z]) * a.w.z + unpack(now[2u * NP + a.q.w]) * a.w.w; if (min(s.r, min(s.g, s.b)) > 0.985 && (u[21].x < 0.5 || distance(p, u[20].xyz) > REACH + 0.5)) { return vec4f(1); }
+  let m = facing(h, n); let o = p + m * 0.004; var c = vec3f(0); let k2 = select(1u, 2u, bare); /* a chip has grain enough of its own */ for (var i = 0u; i < k2; i++) { let d = domeof(m, fract(lots(0u) + f32(i) * 0.5)); c += openat(trace(o, d, REACH, true), o, d) / f32(k2); } let r = min(c / max(s, vec3f(0.15)), vec3f(2.5)); return vec4f(r, dot(r, vec3f(1.0 / 3.0)));
 }
 fn frame(n: vec3f) -> mat3x3f { let s = select(-1.0, 1.0, n.z >= 0.0); let a = -1.0 / (s + n.z); let b = n.x * n.y * a; return mat3x3f(vec3f(1.0 + s * n.x * n.x * a, s * b, -s * n.x), vec3f(b, s + n.y * n.y * a, -n.y), n); }
-fn dome(n: vec3f) -> vec3f { let r = sqrt(rnd()); let a = 2.0 * PI * rnd(); return frame(n) * vec3f(r * cos(a), r * sin(a), sqrt(max(1.0 - r * r, 0.0))); }
+fn dome(n: vec3f) -> vec3f { return domeof(n, vec2f(rnd(), rnd())); }
+fn domeof(n: vec3f, q: vec2f) -> vec3f { let r = sqrt(q.x); let a = 2.0 * PI * q.y; return frame(n) * vec3f(r * cos(a), r * sin(a), sqrt(max(1.0 - r * r, 0.0))); }
 fn burn(g: u32) -> vec3f { if (g > 7u) { return vec3f(0); } return u[10u + g].rgb * u[8u + (g >> 2u)][g & 3u]; }
 
 /// The same, with its infrared.
 fn burn4(g: u32) -> vec4f { let b = burn(g); if (g > 7u) { return vec4f(0); } return vec4f(b, lum(b) * u[10u + g].w); }
 
 // ---------- The mall's light ----------
-/// One lamp's light at a place, picked out of many by how much it would give, and whether anything stands in between.
+/// The lamps' light at a place. In each group one lamp is picked by how much it would give, and whether anything stands in between is asked for that one. A group that is out of sight then takes no turns from one that is not.
 fn lampat(p: vec3f, n: vec3f, s: ptr<function, array<vec3f, 8>>, share: f32) {
-  var sum = 0.0; var best: vec3f; var bp: vec3f; var bg = 15u; var pw = 0.0; const TRY = 32u;
-  for (var i = 0u; i < TRY; i++) { let id = own[NP + min(u32(rnd() * f32(NL)), NL - 1u)]; let b0 = boxes[id * 4u]; let b1 = boxes[id * 4u + 1u]; let e = b1.xyz - b0.xyz; let mat = u32(b0.w) & 255u; let g = u32(b1.w) & 15u; var f = 2u;
+  var sum: array<f32, 8>; var best: array<vec3f, 8>; var bp: array<vec3f, 8>; var pw: array<f32, 8>; const TRY = min(NL, 64u); let first = u32(rnd() * f32(NL));
+  for (var i = 0u; i < TRY; i++) { let id = own[NP + (first + i) % NL]; let b0 = boxes[id * 4u]; let b1 = boxes[id * 4u + 1u]; let e = b1.xyz - b0.xyz; let mat = u32(b0.w) & 255u; let g = u32(b1.w) & 15u; var f = 2u;
     if (mat == 8u || mat == 27u) { let thin = select(2u, 0u, e.x < e.z); f = thin * 2u + select(0u, 1u, p[thin] > (b0[thin] + b1[thin]) * 0.5); }
     let ax = f >> 1u; let ab = vec2f(rnd(), rnd()); var v = vec3f(0); v[ax] = f32(f & 1u); v[(ax + 1u) % 3u] = ab.x; v[(ax + 2u) % 3u] = ab.y; let q = b0.xyz + v * e; var m = vec3f(0); m[ax] = select(-1.0, 1.0, (f & 1u) == 1u); let d = q - p; let r2 = max(dot(d, d), 0.0025); let l = d / sqrt(r2); let c = dot(n, l); let k = -dot(m, l); if (c <= 0.0 || k <= 0.0) { continue; }
-    let em = surf(Hit(sqrt(r2), id, ab.x, ab.y, f), p, l).em; let area = e[(ax + 1u) % 3u] * e[(ax + 2u) % 3u]; let y = em * c * k / (r2 * PI) * area * f32(NL); let w = max(y.r, max(y.g, y.b)); if (w <= 0.0) { continue; } sum += w; if (rnd() * sum < w) { best = y; pw = w; bp = q; bg = g; } }
-  if (bg > 7u) { return; } let d = bp - p; let r = length(d); let l = d / r; var o = p; var left = r - 0.02; var tr = 1.0; for (var j = 0u; j < 4u; j++) { let h = trace(o, l, left, false); if (h.id == 0xffffffffu) { break; } if (!isglass(h)) { return; } tr *= 0.86; o += l * (h.t + 0.03); left -= h.t + 0.03; if (left <= 0.0) { break; } }
-  (*s)[bg] += best / pw * (sum / f32(TRY)) * tr * share;
+    let em = surf(Hit(sqrt(r2), id, ab.x, ab.y, f), p, l).em; let area = e[(ax + 1u) % 3u] * e[(ax + 2u) % 3u]; let y = em * c * k / (r2 * PI) * area * f32(NL); let w = max(y.r, max(y.g, y.b)); if (w <= 0.0) { continue; } sum[g] += w; if (rnd() * sum[g] < w) { best[g] = y; pw[g] = w; bp[g] = q; } }
+  for (var g = 0u; g < 8u; g++) {
+    if (sum[g] <= 0.0) { continue; } let d = bp[g] - p; let r = length(d); let l = d / r; var o = p; var left = r - 0.02; var tr = 1.0; for (var j = 0u; j < 4u; j++) { let h = trace(o, l, left, false); if (h.id == 0xffffffffu) { break; } if (!isglass(h)) { tr = 0.0; break; } tr *= 0.86; o += l * (h.t + 0.03); left -= h.t + 0.03; if (left <= 0.0) { break; } }
+    (*s)[g] += best[g] / pw[g] * (sum[g] / f32(TRY)) * tr * share; }
 }
 @compute @workgroup_size(64) fn bake(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= k.y) { return; } let q = k.x + id.x; seed = mixh(q ^ mixh(k.z * 7919u + 3u)); let w = own[q]; var p: vec3f; var n: vec3f;
@@ -138,12 +154,13 @@ fn lampat(p: vec3f, n: vec3f, s: ptr<function, array<vec3f, 8>>, share: f32) {
   else { let c = boxes[NB * 4u + w]; let i = u32(c.x); let f = u32(c.y); let r = q - u32(c.z); let nu = u32(c.w); let nn = dims(i, f); let a = f >> 1u; let b0 = boxes[i * 4u].xyz; let e = boxes[i * 4u + 1u].xyz - b0; let round = boxes[i * 4u].w > 255.5; var g = (vec2f(f32(r % nu), f32(r / nu)) + (vec2f(rnd(), rnd()) - 0.5) * 0.9) / vec2f(nn - 1u); g = clamp(g, vec2f(0.012), vec2f(0.988));
     if (round && f == 0u) { let t = g.x * 2.0 * PI; n = vec3f(cos(t), 0.0, sin(t)); p = vec3f(b0.x + e.x * 0.5, b0.y + g.y * e.y, b0.z + e.z * 0.5) + n * (e.x * 0.5 + 0.004); }
     else { n = vec3f(0); n[a] = select(-1.0, 1.0, (f & 1u) == 1u); var v = vec3f(0); v[a] = f32(f & 1u); v[(a + 1u) % 3u] = g.x; v[(a + 2u) % 3u] = g.y; p = b0 + v * e + n * 0.004; if (round) { let c2 = b0.xz + e.xz * 0.5; let l = length(p.xz - c2); if (l > e.x * 0.49) { let z = c2 + (p.xz - c2) * (e.x * 0.49 / l); p.x = z.x; p.z = z.y; } } } }
-  var s: array<vec3f, 8>; const R = 12u; for (var i = 0u; i < 4u; i++) { lampat(p, n, &s, f32(R) / 4.0); }
-  for (var i = 0u; i < R; i++) { var o = p; let d = dome(n); var tr = 1.0; for (var j = 0u; j < 4u; j++) { let h = trace(o, d, 200.0, false); if (h.id == 0xffffffffu) { break; } if (isglass(h)) { tr *= 0.86; o += d * (h.t + 0.03); continue; }
+  var s: array<vec3f, 8>; var open = vec3f(0); const R = 12u; own_seed = mixh(q); for (var i = 0u; i < 2u; i++) { lampat(p, n, &s, f32(R) / 2.0); }
+  for (var i = 0u; i < R; i++) { var o = p; turn = k.z * R + i; let d = domeof(n, lots(2u)); var tr = 1.0; for (var j = 0u; j < 4u; j++) { let h = trace(o, d, 200.0, false); if (j == 0u) { open += openat(h, o, d); } if (h.id == 0xffffffffu) { break; } if (isglass(h)) { tr *= 0.86; o += d * (h.t + 0.03); continue; }
       let x = surf(h, o, d); let al = x.al * (1.0 - x.sp) + x.sp * 0.7; var z = 0u;
       if (h.id >= NB) { let y = (h.id - NB) * 4u; let r = rnd(); z = u32(verts[tris[y + select(select(2u, 1u, r < h.a), 0u, r > h.a + h.b)] * 2u].w); } else { let a = at(h.id, h.f); if (a < 0) { break; } let m = dims(h.id, h.f); let g = vec2u(clamp(vec2f(h.a, h.b) * vec2f(m - 1u) + vec2f(rnd(), rnd()), vec2f(0), vec2f(m - 1u))); z = u32(a) + g.y * m.x + g.x; }
       for (var g = 0u; g < 8u; g++) { s[g] += unpack(lit[z * 8u + g]) * al * tr; } break; } }
   let mixw = max(1.0 / f32(k.z + 1u), 1.0 / 200.0); for (var g = 0u; g < 8u; g++) { let a = q * 8u + g; let old = select(vec3f(0), unpack(lit[a]), k.z > 0u); lit[a] = pack(mix(old, s[g] / f32(R), mixw)); }
+  now[2u * NP + q] = pack(mix(select(vec3f(0), unpack(now[2u * NP + q]), k.z > 0u), open / f32(R), mixw));
 }
 @compute @workgroup_size(64) fn blend(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) nw: vec3u) {
   let q = id.y * nw.x * 64u + id.x; if (q >= NP) { return; } seed = mixh(q); var c = vec3f(0); var ir = 0.0; for (var g = 0u; g < 8u; g++) { let a = unpack(lit[q * 8u + g]); c += a * burn(g); ir += lum(a) * burn4(g).w; } now[q] = pack(c); now[NP + q] = bitcast<u32>(ir);
@@ -156,13 +173,21 @@ fn beams(p: vec3f, o: vec3f, fw: vec3f) -> vec4f {
   if (u[18].x + u[19].w <= 0.0) { return vec4f(0); } let v = o - p; let r2 = max(dot(v, v), 0.02); let c = dot(-normalize(v), fw); let s = smoothstep(u[18].y, 1.0, c); let q = exp2(-(1.0 - c) / (1.0 - u[18].z)) * step(0.0, c); let a = u[18].x * s * (0.25 + 0.75 * s) / r2; return vec4f(vec3f(1.0, 0.72, 0.45) * a, a * 1.9 + u[19].w * q / r2 * 14.0);
 }
 fn lamp(p: vec3f, n: vec3f, o: vec3f, fw: vec3f) -> vec4f { let l = o - p; let r = length(l); let c = max(dot(n, l) / r, 0.0); let e = beams(p, o, fw) * c; if (e.w < 1e-5) { return vec4f(0); } let h = trace(p + n * 0.004, l / r, r - 0.05, true); if (h.id != 0xffffffffu && !isglass(h)) { return vec4f(0); } return e; }
+/// That light once more, off whatever it falls on: a ray picked from the beams lands somewhere, and that spot lights this one.
+fn again(p: vec3f, n: vec3f, lo: vec3f, lf: vec3f) -> vec4f {
+  let a = u[18].x > 0.0; let b = u[19].w > 0.0; if (!a && !b) { return vec4f(0); } let wide = 1.0 - u[18].y; let half = 1.0 - u[18].z; let pa = select(0.0, select(1.0, 0.5, b), a); var c = 1.0; let q2 = min(lots(1u), vec2f(0.9999999)); if (rnd() < pa) { c -= q2.x * wide; } else { c += log2(max(q2.x, 1e-6)) * half; } if (c <= 0.0) { return vec4f(0); }
+  let pdf = (pa * select(0.0, 1.0 / wide, c > 1.0 - wide) + (1.0 - pa) * 0.693 * exp2(-(1.0 - c) / half) / half) / (2.0 * PI); let t = 2.0 * PI * q2.y; let s = sqrt(1.0 - c * c); let d = frame(lf) * vec3f(s * cos(t), s * sin(t), c); var o = lo; var tr = 1.0; var h = Hit(0.0, 0xffffffffu, 0.0, 0.0, 0u);
+  for (var j = 0u; j < 3u; j++) { h = trace(o, d, 40.0, true); if (h.id == 0xffffffffu) { return vec4f(0); } if (!isglass(h)) { break; } tr *= 0.86; o += d * (h.t + 0.03); } if (isglass(h)) { return vec4f(0); }
+  let q = o + d * h.t; let x = surf(h, o, d); let e = q - p; let r2 = dot(e, e); let r = sqrt(r2); let l = e / r; let w = max(dot(n, l), 0.0) * max(-dot(x.n, l), 0.0); if (w <= 0.0) { return vec4f(0); } let z = trace(p + n * 0.004, l, r - 0.02, true); if (z.id != 0xffffffffu && !isglass(z)) { return vec4f(0); }
+  let al = x.al * (1.0 - x.sp) + x.sp * 0.7; let v = q - lo; return vec4f(al, ired(al)) * beams(q, lo, lf) * (max(dot(v, v), 0.02) * tr * w / (pdf * PI * max(r2, 0.3)));
+}
 /// What a mirror sends on to the chip when a polarizer is on the lens. Light that glances off glass, water, or wax mostly swings along the surface, and the filter passes only what swings along its own axis.
 fn polar(F: f32, n: vec3f, d: vec3f, f0: f32) -> f32 {
   if (bare || u[59].x != 1.0) { return F; } let e = cross(d, n); if (dot(e, e) < 1e-6) { return F; } let r = (1.0 + sqrt(f0)) / (1.0 - sqrt(f0)); let c = abs(dot(n, d)); let g = sqrt(r * r - 1.0 + c * c); let a = (c - g) / (c + g); let b = (r * r * c - g) / (r * r * c + g); let s = a * a; let p = b * b;
   let up = u[26].xyz; let rt = u[25].xyz; let x = rt * sin(u[59].y) + up * cos(u[59].y); let k = dot(normalize(x - d * dot(x, d)), normalize(e)); return clamp(F * 2.0 * mix(p, s, k * k) / max(s + p, 1e-6), 0.0, 1.0);
 }
 fn see(o0: vec3f, d0: vec3f, lo: vec3f, lf: vec3f) -> vec4f {
-  var L = vec4f(0); var first = vec4f(0); var o = o0; var d = d0; var w = vec4f(1); var qo: vec3f; var qd: vec3f; var qw = vec4f(0); var spare = true; let fog = u[23].z;
+  var L = vec4f(0); var first = vec4f(0); var o = o0; var d = d0; var w = vec4f(1); var qo: vec3f; var qd: vec3f; var qw = vec4f(0); var spare = true; let fog = u[23].z; let fine = u[4].y > 0.5;
   for (var pass_ = 0u; pass_ < 2u; pass_++) {
     for (var j = 0u; j < 5u; j++) {
       let h = trace(o, d, 200.0, true); if (h.id == 0xffffffffu) { break; } let p = o + d * h.t; let s = surf(h, o, d); let c = abs(dot(s.n, d)); if (pass_ + j == 0u) { far = h.t; }
@@ -170,8 +195,8 @@ fn see(o0: vec3f, d0: vec3f, lo: vec3f, lf: vec3f) -> vec4f {
       if (isglass(h)) {
         if (u32(boxes[h.id * 4u].w) == 23u) { var F = fres(c, 0.02); if (pass_ == 0u) { F = polar(F, s.n, d, 0.02); } let n = select(s.n, -s.n, d.y > 0.0); if (spare) { spare = false; qo = p + n * 0.002; qd = reflect(d, n); qw = w * F; } w *= (1.0 - F) * vec4f(0.80, 0.94, 0.92, 0.6); let z = refract(d, n, select(0.75, 1.333, d.y > 0.0)); if (dot(z, z) < 0.5) { break; } d = z; o = p - n * 0.012; continue; }
         var F = min(2.0 * fres(c, 0.04), 1.0); if (pass_ == 0u) { F = polar(F, s.n, d, 0.04); } if (spare) { spare = false; qo = p - d * 0.002; qd = reflect(d, s.n); qw = w * F; } w *= (1.0 - F) * vec4f(0.9, 0.94, 0.92, 0.88); o = p + d * 0.03; continue; }
-      var E = vec4f(0); if (h.id >= NB && h.f == 1u) { /* what moves keeps no light of its own: it borrows what falls on the floor under it and what comes back off the walls */ let o2 = p + s.n * 0.01; let dn = trace(o2, vec3f(0, -1, 0), 9.0, false); var fl = vec4f(0); if (dn.id != 0xffffffffu) { fl = light(dn); } let dd = dome(s.n); let g = trace(o2, dd, 60.0, false); if (g.id != 0xffffffffu) { let a = surf(g, o2, dd).al; E = vec4f(a, ired(a)) * light(g); } E = mix(E, fl, 0.5 + 0.5 * s.n.y); } else { E = light(h); }
-      let e = E + lamp(p, s.n, lo, lf); L += w * (vec4f(s.al, ired(s.al)) * e + vec4f(s.em, lum(s.em)) * burn4(s.g)); if (s.g == 14u) { L += w * beams(p, lo, lf) * 90.0; } let me = select(vec4f(1), vec4f(s.al, lum(s.al)) * 2.0, s.sp > 0.3);
+      var E = vec4f(0); if (h.id >= NB && h.f == 1u) { /* what moves keeps no light of its own: it borrows what falls on the floor under it and what comes back off the walls */ let o2 = p + s.n * 0.01; let dn = trace(o2, vec3f(0, -1, 0), 9.0, false); var fl = vec4f(0); if (dn.id != 0xffffffffu) { fl = light(dn); } let dd = dome(s.n); let g = trace(o2, dd, 60.0, false); if (g.id != 0xffffffffu) { let a = surf(g, o2, dd).al; E = vec4f(a, ired(a)) * light(g); } E = mix(E, fl, 0.5 + 0.5 * s.n.y); } else { E = light(h); if (fine && pass_ == 0u) { E *= shade(h, p, s.n); } }
+      var e = E + lamp(p, s.n, lo, lf); if (fine && pass_ == 0u) { if (bare) { e += again(p, s.n, lo, lf); } else if ((turn & 1u) == 0u) { e += again(p, s.n, lo, lf) * 2.0; } } /* two rays, so every other one of the camera's */ L += w * (vec4f(s.al, ired(s.al)) * e + vec4f(s.em, lum(s.em)) * burn4(s.g)); if (s.g == 14u) { L += w * beams(p, lo, lf) * 90.0; } let me = select(vec4f(1), vec4f(s.al, lum(s.al)) * 2.0, s.sp > 0.3);
       if (spare && s.sp > 0.0 && s.ro > 0.2) { L += w * s.sp * e * me; } /* too rough for a mirror: it gives back the light around it */ if (spare && s.sp > 0.0 && s.ro <= 0.2) { spare = false; var F = fres(c, s.sp) * (1.0 - s.ro * 0.7); if (pass_ == 0u && s.sp < 0.3) { F = polar(F, s.n, d, s.sp); } let a = s.ro * s.ro; let g = gs() * a; let m = normalize(frame(s.n) * vec3f(g, 1.0)); qd = reflect(d, m); if (dot(qd, s.n) < 0.0) { qd = reflect(d, s.n); } qo = p + s.n * 0.002; qw = w * F * me; }
       break;
     }
@@ -184,8 +209,8 @@ fn cam(t: f32, r: u32) -> vec3f { let a = clamp(t, 0.0, 0.9999) * 7.0; let i = u
 fn mosaic(c: vec3f, x: u32, row: u32) -> f32 { let a = (x & 1u) == 0u; let m = row & 3u; if (m == 0u || m == 2u) { return select(c.r + c.g, c.g + c.b, a); } let mg = c.r + c.b; return select(select(c.g, mg, m == 1u), select(mg, c.g, m == 1u), !a); }
 @compute @workgroup_size(8, 8) fn shoot(@builtin(global_invocation_id) id: vec3u) {
   let W = u32(u[0].x); let H = u32(u[0].y); if (id.x >= W || id.y >= H) { return; } seed = mixh((id.y * W + (id.x >> 1u)) ^ bitcast<u32>(u[1].y)); /* neighbors draw the same lots, for their difference is taken for color */ let n = u32(u[1].x); var c = vec3f(0); var m = 0.0; let fld = u32(u[0].w);
-  for (var i = 0u; i < n; i++) {
-    let row = id.y * 2u + fld + (i & 1u); let s = vec2f((f32(id.x) + rnd()) / f32(W) * 2.0 - 1.0, 1.0 - (f32(row) + rnd()) / u[0].z * 2.0); let r2 = dot(s * vec2f(1.0, 0.75), s * vec2f(1.0, 0.75)); let t = (f32(i) + rnd()) / f32(n);
+  own_seed = mixh(id.y * W + (id.x >> 1u)); for (var i = 0u; i < n; i++) {
+    turn = u32(u[1].y) * n + i; let row = id.y * 2u + fld + (i & 1u); let s = vec2f((f32(id.x) + rnd()) / f32(W) * 2.0 - 1.0, 1.0 - (f32(row) + rnd()) / u[0].z * 2.0); let r2 = dot(s * vec2f(1.0, 0.75), s * vec2f(1.0, 0.75)); let t = (f32(i) + rnd()) / f32(n);
     let o = cam(t, 0u); let rt = cam(t, 1u); let up = cam(t, 2u); let fw = cam(t, 3u); let e = s * (1.0 + u[2].z * r2) * vec2f(u[1].z, u[1].w);
     // The opening is a diamond of two blades; the glass knocked out of line leaves one side soft.
     var a = vec2f(rnd() - 0.5, rnd() - 0.5); a = vec2f(a.x + a.y, a.x - a.y) * 1.25 * u[2].y; let z = max(u[2].x * (1.0 + dot(s, u[23].xy)), 0.05); let f = fw * z + rt * e.x * z + up * e.y * z; let oo = o + rt * a.x + up * a.y; let d = normalize(o + f - oo);
@@ -201,7 +226,7 @@ fn outof(c: vec3f) -> vec3f { return c / max(1.0 - max(c.r, max(c.g, c.b)), 0.00
 /// Which way a place in the picture lies, from corner to corner 0 to 1. Digital zoom counts as zoom.
 fn toward(p: vec2f) -> vec3f { let s = vec2f(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0) * vec2f(1.0, 0.75) * u[1].z / u[56].x; return normalize(cam(0.5, 3u) + cam(0.5, 1u) * s.x + cam(0.5, 2u) * s.y); }
 @compute @workgroup_size(8, 8) fn sight(@builtin(global_invocation_id) id: vec3u) {
-  let W = u32(u[61].w); let H = u32(u[62].w); if (id.x >= W || id.y >= H) { return; } let i = id.y * W + id.x; seed = mixh(i ^ bitcast<u32>(u[1].y)); bare = true; far = 200.0;
+  let W = u32(u[61].w); let H = u32(u[62].w); if (id.x >= W || id.y >= H) { return; } let i = id.y * W + id.x; seed = mixh(i ^ bitcast<u32>(u[1].y)); bare = true; far = 200.0; own_seed = mixh(i); turn = u32(u[1].y);
   let o = cam(0.5, 0u); let c = see(o, toward((vec2f(id.xy) + vec2f(rnd(), rnd())) / vec2f(f32(W), f32(H))), o + cam(0.5, 2u) * 0.05, cam(0.5, 3u)); film[i] = vec4f(c.rgb, far);
 }
 /// The last picture between its dots, without the blur of plain mixing.
