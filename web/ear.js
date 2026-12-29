@@ -7,6 +7,8 @@ export class Ear {
     if (d.put) { const N = 16384, a = this.pcm ??= x.blood_alloc(N * 4, 16) >>> 0; for (let i = 0; i < d.put.length; i += N) { const s = d.put.subarray(i, i + N); new Float32Array(x.memory.buffer, a, N).set(s); x.cv_ear_put(this.h, i / 2 * 59.94 / 48000 + 1e-6, a, s.length); } return; }
     const m = x.memory.buffer; new Float64Array(m, p.v, np).set(d.v); new Float64Array(m, p.st, 18).set(d.st); if (d.lum) new Float32Array(m, p.lum, 262).set(d.lum); new Float64Array(m, p.near, 8).fill(0).set(d.near); x.cv_ear_tell(this.h, p.v, np, p.st, 18, p.lum, 262, p.near, 8); this.told = true;
   }
+  /** How loud the deck's left and right are. */
+  level() { const { x, p } = this; x.cv_ear_level(this.h, p.st, 2); return [...new Float64Array(x.memory.buffer, p.st, 2)]; }
   /** Hears `n` moments, 1024 at most. `fill` gets the place for what goes in; what comes out is left and right by turns, good until the next call. */
   run(n, fill) { const { x, p } = this; fill(new Float32Array(x.memory.buffer, p.i, n * 2)); x.cv_ear_run(this.h, p.i, n * 2, p.o, n * 2); return new Float32Array(x.memory.buffer, p.o, n * 2); }
 }
