@@ -1,7 +1,7 @@
 // Puts the recordings in order: joins them into build/screen.mp4 and build/sound.wav, and writes build/film.txt, which says what stands over the picture and when.
 // node edit.mjs [folder with the recordings]   FAST=1: only what is there, at the small size of a first look
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'; import { execFileSync, spawnSync } from 'node:child_process'; import { SHOTS, SIGNS } from './shots.mjs';
-const V = '/home/claude/video/', T = process.argv[2] ?? V + 'takes/', FPS = 60, PAUSE = 800;
+const V = 'A:/Projects/crt-video/', T = process.argv[2] ?? V + 'takes/', FPS = 60, PAUSE = 800;
 const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a], { maxBuffer: 4e9 }), out = [], parts = [], inputs = [], filters = []; let at = 0; const cues = [], start = {};
 const pcm = (f) => { const b = ff('-i', f, '-ac', '2', '-ar', '48000', '-f', 'f32le', '-'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
 for (const s of SHOTS) {
@@ -13,15 +13,13 @@ for (const s of SHOTS) {
   const say = s.say ?? []; say.forEach(([f, text], k) => { const to = at + Math.min(n, say[k + 1]?.[0] ?? n); text.split('|').forEach((q, r, all) => { if (q) out.push(['line', at + f, to, all.length - 1 - r, q]); }); });
   const notes = j.notes.map(([f, k, t]) => [f - from, k, t]).filter(([f]) => f >= 0 && f < n);
   for (const [f, k, t] of notes) { if (k === 'key') { out.push(['key', at + f, t]); cues.push([at + f, 'key']); } if (k === 'type') cues.push([at + f, t === 'enter' ? 'enter' : 'type']); if (k === 'down') cues.push([at + f, 'down']); }
-  if (s.names) { const q = notes.filter(([, k]) => k === 'say'); q.forEach(([f, , t], k) => out.push(['line', at + f, at + (q[k + 1]?.[0] ?? n), s.names, t])); }
+  if (s.names !== undefined) { const q = notes.filter(([, k]) => k === 'say'); q.forEach(([f, , t], k) => out.push(['line', at + f, at + (q[k + 1]?.[0] ?? n), s.names, t])); }
   if (s.hand) { const downs = notes.filter(([, k]) => k === 'down').map(([f]) => f); for (let f = 0; f < Math.min(n, s.hand); f++) { const [x, y, h] = j.track[f + from], d = downs.filter((q) => q <= f).at(-1); out.push(['hand', at + f, +(x / 2).toFixed(2), +(y / 2).toFixed(2), h, d === undefined ? 1 : Math.min(1, (f - d) / 24)]); } }
   if (s.dial) for (let f = 0; f < n; f++) { const d = s.dial(f, notes); if (d) out.push(['dial', at + f, ...d]); }
   console.log(s.name.padEnd(9), (at / FPS).toFixed(2), 'to', ((at + n) / FPS).toFixed(2)); at += n;
 }
 for (const [shot, f, n, x, y, pt, text] of SIGNS) if (start[shot] !== undefined) out.push(['sign', start[shot] + f, Math.min(at, start[shot] + f + n), x, y, pt, text]); for (const [f, k] of cues) out.push(['cue', f, k]);
 out.push(['end', at]); writeFileSync(V + 'build/film.txt', out.map((r) => r.join('\t')).join('\n') + '\n'); console.log('film', (at / FPS).toFixed(2), 's');
-// Every recording is brought near the same loudness, quiet ones only a little. Cuts cross over in 12 ms.
-const LOUD = -22, all = new Float32Array(at * PAUSE * 2), X = 576; let o = 0; for (const { name, p, gain } of parts) { let s = 0, c = 0; for (let i = 0; i + 9600 <= p.length; i += 9600) { let e = 0; for (let k = i; k < i + 9600; k++) e += p[k] * p[k]; e /= 9600; if (e > 1e-7) { s += e; c++; } } const db = 10 * Math.log10(s / Math.max(1, c) + 1e-12), g = Math.max(-18, Math.min(6, LOUD - db)) + gain, k = 10 ** (g / 20); console.log(name.padEnd(9), db.toFixed(1), 'dB, moved by', g.toFixed(1)); for (let i = 0; i < p.length; i++) { const t = i >> 1, left = (p.length >> 1) - t, w = Math.min(1, t / X, left / X); all[o + i] = p[i] * k * w; } o += p.length; }
-const F = 48000 * 1.2; for (let i = 0; i < F; i++) for (const c of [0, 1]) { const q = all.length - 2 * (i + 1) + c; if (q >= 0) all[q] *= i / F; } const raw = Buffer.from(all.buffer); writeFileSync(V + 'build/sound.f32', raw); const F32 = ['-f', 'f32le', '-ar', '48000', '-ac', '2', '-i', V + 'build/sound.f32'], heard = spawnSync('ffmpeg', ['-hide_banner', ...F32, '-af', 'ebur128', '-f', 'null', '-']).stderr.toString(), lufs = +/I:\s+(-[\d.]+) LUFS\s+Threshold/.exec(heard.slice(heard.lastIndexOf('Summary')))[1]; console.log('whole', lufs, 'LUFS'); // Bloodshot wants -20.5 to -13.5; finish.sh turns the finished film down
-ff(...F32, '-af', `volume=${(-18 - lufs).toFixed(2)}dB,alimiter=limit=0.5:level=0:attack=3:release=60`, '-c:a', 'pcm_s16le', V + 'build/sim.wav');
+// The sound is the song and the few things the TV does by itself: film/song.py makes it from where the shots start.
+writeFileSync(V + 'build/starts.json', JSON.stringify({ end: at, start })); execFileSync('python', [V + 'film/song.py'], { stdio: 'inherit' });
 if (!process.env.NO_VIDEO) ff(...inputs, '-filter_complex', `${filters.join(';')};${filters.map((_, i) => `[v${i}]`).join('')}concat=n=${filters.length}:v=1[o]`, '-map', '[o]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-g', '12', '-bf', '0', '-r', '60', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', V + 'build/screen.mp4');

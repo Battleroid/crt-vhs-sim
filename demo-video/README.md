@@ -1,22 +1,22 @@
 # CRT and VHS simulator demo
 
-A 90 second film of the simulator, at 1920 x 1080 and 60 frames a second, put together in Bloodshot.
+An 88 second film of the simulator, at 1920 x 1080 and 60 frames a second, put together in [Bloodshot](https://github.com/anomalyco/bloodshot).
 
-- **host/** runs the simulator's page in Node, without a browser, and records it one frame at a time. `shots.mjs` has the bench, `walks.mjs` the camcorder, `game.mjs` the example game, `tui.sh` and `tuicut.mjs` the screen of `crt-look`.
-- **film/** puts the recordings in order (`shots.mjs`, `edit.mjs`) and adds captions, keys, and the pointer in Bloodshot (`crt_sim_demo.blood`). `finish.sh` does it all. `flash.py` looks for flashing.
+- **host/** runs the simulator's page in Node, without a browser, and records it one frame at a time on the graphics card. `shots.mjs` has the bench, `walks.mjs` the camcorder, `game.mjs` the example game, `tui.sh` and `tuicut.mjs` the screen of `crt-look`.
+- **film/** puts the recordings in order (`shots.mjs`, `edit.mjs`), makes the song (`song.py`), and adds captions, keys, and the pointer in Bloodshot (`crt_sim_demo.blood`). `finish.sh` does it all.
 
-The paths in the scripts are those of the machine it was made on.
-
-See [HANDOFF.md](HANDOFF.md) for the steps and what is left.
+See [HANDOFF.md](HANDOFF.md) for how to make it again.
 
 ## Made with
 
-- Simulator: 73a9d70. `crt-look`: 02e3472. Blood 0.0.29. Bloodshot d38ad2d. Node 22 with the `webgpu` package, drawing on the processor.
-- One change to the page: the first test recording is skipped when a saved state is loaded.
+- Simulator: `web/` at 02e3472, with `page.patch`, which skips the first test recording when a saved state is loaded. `crt-look`: 02e3472.
+- Blood 0.0.29. Bloodshot d38ad2d. Node 24 with the `webgpu` package.
 
 ## Sources
 
-- Picture and sound: the simulator, its example game, and `crt-look`.
-- The video on the TV: our own blood-mesh demo.
+- Picture: the simulator, its example game, and `crt-look`.
+- Song: written for the film, and made from sines and filtered noise in `film/song.py`.
+- The phone in the speaker, the degauss coil, and the switch: the simulator.
 - Key and mouse sounds: made by Bloodshot.
-- Captions: Barlow SemiBold (Open Font License). Terminal: JetBrains Mono (Open Font License). Date stamp: DejaVu Sans Mono (free license).
+- The video on the TV: our own blood-mesh demo.
+- Captions: Barlow SemiBold (Open Font License). Terminal: JetBrains Mono (Open Font License).
