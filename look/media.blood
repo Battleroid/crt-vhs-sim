@@ -135,13 +135,14 @@ fn ratio(s: str, by: u8) -> Option<(u64, u64)> {
     .None
 }
 const RATES: [(u64, u64); 9] = [(24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (48, 1), (50, 1), (60000, 1001), (60, 1)]
-/// Pictures a second. A phone's video wanders around its rate, so the nearest usual rate is taken when one is near.
+/// Pictures a second, from the finest step a file keeps time in and the mean. A phone's video leaves pictures out, so it gets the full rate. In
+/// other files the step can be much finer than the pictures come, and then the usual rate nearest to the mean is taken.
 fn pace(top: str, mean: str) -> (u64, u64) {
     let t = ratio(top, '/') ?? (30, 1)
     let m = ratio(mean, '/') ?? t
     let want = m.0.to_f64() / m.1.to_f64()
     let most = t.0.to_f64() / t.1.to_f64()
-    if most <= 250.0 && std.f64.abs(want / most - 1.0) < 0.0004 { return t }
+    if most <= 61.0 && want > most * 0.6 || most <= 250.0 && std.f64.abs(want / most - 1.0) < 0.0004 { return t }
     let best = (m.0, m.1)
     let off: f64 = 0.02
     for r in RATES {
@@ -166,7 +167,7 @@ fn filters(t: Tools, c: Clip, fill: bool) -> str {
     let (x, y) = placed(c.w, c.h, fill)
     let s: str = ""
     if c.moves { s.push("fps=${c.num}/${c.den}:start_time=0,") }
-    if c.hdr && t.flatten { s.push("zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv444p,") }
+    if c.hdr && t.flatten { s.push("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv444p,") }
     s.push("scale=$x:$y:flags=bicubic+accurate_rnd+full_chroma_int")
     if c.matrix != "" && !c.hdr { s.push(":in_color_matrix=${c.matrix}") }
     s.push(if fill { ",crop=960:720" } else { ",pad=960:720:-1:-1" })

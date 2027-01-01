@@ -2,7 +2,7 @@ namespace look
 
 /// crt-look. With files to render it is a plain command, and without any it opens its screen.
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys, std.tasks.PoolTasks } {
         look.cli.start(std.os.args())
     }
 }

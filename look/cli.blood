@@ -105,9 +105,13 @@ pub fn clock(secs: u64) -> str {
 fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 /// Does what the command line says, and gives the exit code: 2 when it makes no sense.
-pub fn start(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks } {
+pub fn start(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
     let a = asked(args) catch { e => { say("crt-look: $e\n"); return 2 } }
     if a.help { std.sys.Stdio.write_out("$HOW\n") ?? (); return 0 }
-    if a.paths.len() < 2 { say("$HOW\n"); return 2 }
+    if a.paths.len() < 2 {
+        if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { return look.screen.show(a.paths) }
+        say("$HOW\n")
+        return 2
+    }
     work(a) catch { e => { say("crt-look: $e\n"); 1 } }
 }

@@ -93,5 +93,11 @@ pub fn save(to: str, w: u64, h: u64, rgb: [u8]) needs { std.sys.Fs } fails { loo
         fail look.Problem { says: "$to has to end in .png or .jpg." }
     }
     if data.len() == 0 { fail look.Problem { says: "Could not make $to." } }
-    std.sys.Fs.write(to, data) catch { _ => fail look.Problem { says: "Could not write $to." } }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(to), .Truncate, 0o644) catch { _ => fail look.Problem { says: "Could not write $to." } }
+    let whole = try { std.sys.Fs.write_all(fd, data)?; true } catch { _ => false }
+    std.sys.Fs.close(move fd) ?? ()
+    if !whole {
+        std.sys.Fs.remove(to) ?? ()
+        fail look.Problem { says: "Could not write all of $to. The disk may be full." }
+    }
 }
