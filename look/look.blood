@@ -1,0 +1,118 @@
+namespace look
+// An exported look: the numbers of look.json and the four data pictures beside it.
+
+pub struct Look {
+    pub pal: bool, pub rows: u64, pub rate: f64
+    pub luma: Vec<f64>, pub luma_step: f64, pub chroma: Vec<f64>, pub chroma_step: f64
+    pub ghosts: [f64; 4], pub color: [f64; 12]
+    pub crawl: f64, pub cross: f64, pub cycles: f64
+    pub noise_range: f64, pub jitter: f64, pub warp_range: f64
+    pub gamma: f64, pub lift: f64, pub gain: f64, pub spot: f64, pub growth: f64
+    pub mask: Mask, pub columns: f64, pub aspect: f64, pub halo: f64, pub halo_r: f64, pub blend: f64
+    pub bench: Map<str, f64>, pub heard: Option<Heard>
+    pub noise: image.Image, pub lines: image.Image, pub warp: image.Image, pub tint: image.Image
+}
+@derive(Copy, Eq) pub enum Mask { Slot, Grille, Dots, None }
+
+/// What went wrong, as it is told to the person.
+pub struct Problem { pub says: str }
+impl Show for Problem { fn show(x: Self, mut s: str) { s.push(x.says) } }
+
+@derive(std.Json) struct File {
+    version: u64
+    standard: str
+    rows: u64
+    field_rate: f64
+    luma_taps: Vec<f64>
+    luma_step: f64
+    chroma_taps: Vec<f64>
+    chroma_step: f64
+    ghosts: Vec<Vec<f64>>
+    color: Vec<Vec<f64>>
+    dot_crawl: f64
+    cross_color: f64
+    carrier_cycles: f64
+    noise_range: f64
+    jitter_range: f64
+    warp_range: f64
+    gamma: f64
+    lift: f64
+    gain: f64
+    spot: f64
+    spot_growth: f64
+    mask: str
+    mask_columns: f64
+    aspect: f64
+    halo: f64
+    halo_radius: f64
+    field_blend: f64
+    bench: Option<Map<str, f64>> = Option.None
+    sound: Option<Heard> = Option.None
+}
+/// What the sound needs besides the bench's settings. Looks exported before it was added have none.
+@derive(std.Json) pub struct Heard { pub deck: u64, pub copies: u64, pub kind: f64, pub near: Vec<f64> }
+
+const PICTURES: [str; 4] = ["noise.png", "lines.png", "warp.png", "tint.png"]
+/// Opens an exported look: the zip, the folder it unpacks to, or the look.json in it.
+pub fn open(path: str) -> Look needs { std.sys.Fs } fails { Problem } {
+    let what = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { _ => fail Problem { says: "There is no look at $path." } }
+    if what.kind == .Dir { return folder(path)? }
+    if path.ends_with("look.json") { return folder(std.path.parent(path) ?? ".")? }
+    let data = std.sys.Fs.read(path) catch { e => fail Problem { says: "Could not read $e." } }
+    if data.len() > 1 && data[0] == 'P' && data[1] == 'K' { return zipped(path, data)? }
+    if data.len() > 0 && data[0] == '{' { fail Problem { says: "$path is a saved setup. This needs an exported look: open the setup on the page, press Export look, and use crt-look.zip." } }
+    fail Problem { says: "$path is not a look. Use the crt-look.zip that Export look saves, or the folder it unpacks to." }
+}
+fn folder(dir: str) -> Look needs { std.sys.Fs } fails { Problem } {
+    let json = std.sys.Fs.read(std.path.join(dir, "look.json")) ?? []
+    if json.len() == 0 {
+        // A zip that was unpacked into a folder of its own name has the look one step further in.
+        let inner = std.path.join(dir, "crt-look")
+        if std.sys.Fs.exists(std.path.join(inner, "look.json")) ?? false { return folder(inner)? }
+        fail Problem { says: "There is no look in $dir. It should have look.json and four pictures in it." }
+    }
+    build(dir, json, [std.sys.Fs.read(std.path.join(dir, n)) ?? [] for n in PICTURES])?
+}
+fn zipped(path: str, data: [u8]) -> Look fails { Problem } {
+    let opts = zip.Options.default()
+    let a = zip.Archive.from_bytes_with(data, opts) catch { _ => fail Problem { says: "$path is damaged. Export the look again." } }
+    let at: str = ""
+    let found = false
+    for e in a.entries() { if e.path.ends_with("look.json") { at = e.path[0..e.path.len() - 9].clone(); found = true } }
+    if !found { fail Problem { says: "There is no look in $path. Use the crt-look.zip that Export look saves." } }
+    build(path, a.bytes("${at}look.json", opts) ?? [], [a.bytes("$at$n", opts) ?? [] for n in PICTURES])?
+}
+fn build(path: str, json: [u8], pics: [Vec<u8>]) -> Look fails { Problem } {
+    let f = std.json.decode_bytes<File>(json) catch { _ => fail Problem { says: "The look.json in $path is damaged or from another version. Export the look again." } }
+    if f.version != 1 { fail Problem { says: "The look in $path is from a newer version than this program knows. Build crt-look again." } }
+    let seen: Vec<image.Image> = []
+    for i in 0..4u64 {
+        let name = PICTURES[i]
+        if pics[i].len() == 0 { fail Problem { says: "$name is missing from $path. Export the look again." } }
+        seen.push(image.decode(pics[i], image.Caps.default()) catch { _ => fail Problem { says: "$name in $path is damaged. Export the look again." } })
+    }
+    let whole = f.rows >= 100 && f.rows <= 400 && f.luma_taps.len() > 0 && f.luma_taps.len() <= 64 && f.chroma_taps.len() > 0 && f.chroma_taps.len() <= 64 && f.ghosts.len() == 2 && f.color.len() == 3 && f.field_rate > 1.0 && f.carrier_cycles > 1.0 && f.mask_columns > 1.0 && f.aspect > 0.1
+    if !whole || !big(seen[0], 2048, f.rows * 2) || !big(seen[1], 8, f.rows) || !big(seen[2], 65, 196) || !big(seen[3], 2, 6) { fail Problem { says: "The look in $path does not fit together. Export it again." } }
+    for r in f.color { if r.len() != 4 { fail Problem { says: "The look in $path does not fit together. Export it again." } } }
+    for r in f.ghosts { if r.len() != 2 { fail Problem { says: "The look in $path does not fit together. Export it again." } } }
+    let color: [f64; 12] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..12u64 { color[i] = f.color[i / 4][i % 4] }
+    let tint = seen.pop() ?? blank()
+    let warp = seen.pop() ?? blank()
+    let lines = seen.pop() ?? blank()
+    let noise = seen.pop() ?? blank()
+    Look {
+        pal: f.standard == "PAL", rows: f.rows, rate: f.field_rate
+        luma: f.luma_taps.clone(), luma_step: f.luma_step, chroma: f.chroma_taps.clone(), chroma_step: f.chroma_step
+        ghosts: [f.ghosts[0][0], f.ghosts[0][1], f.ghosts[1][0], f.ghosts[1][1]], color: color
+        crawl: f.dot_crawl, cross: f.cross_color, cycles: f.carrier_cycles
+        noise_range: f.noise_range, jitter: f.jitter_range, warp_range: f.warp_range
+        gamma: f.gamma, lift: f.lift, gain: f.gain, spot: f.spot, growth: f.spot_growth
+        mask: if f.mask == "slot" { .Slot } else if f.mask == "grille" { .Grille } else if f.mask == "dots" { .Dots } else { .None }
+        columns: f.mask_columns, aspect: f.aspect, halo: f.halo, halo_r: f.halo_radius, blend: f.field_blend
+        noise: move noise, lines: move lines, warp: move warp, tint: move tint
+        bench: f.bench.clone() ?? Map.new<str, f64>(), heard: f.sound.clone()
+    }
+}
+fn big(p: image.Image, w: u64, h: u64) -> bool { p.w.to_u64() >= w && p.h.to_u64() >= h }
+fn blank() -> image.Image { image.Image { w: 0, h: 0, pixels: [] } }

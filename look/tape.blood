@@ -1,0 +1,173 @@
+namespace look.tape
+// Pass 1: what the cable, the tape and the decoder do to a picture. The same sums as crt_tape in an exported shader.
+pub const IN_W: u64 = 960 // the picture that goes in
+pub const IN_H: u64 = 720
+pub const W: u64 = 768    // and the lines that come out
+pub const STRIDE: u64 = W + 1 // a place for each pair of neighbors, from one before the first to the last
+const PAD: u64 = 384      // how far past either end a sum may reach
+const LONG: u64 = W + PAD * 2
+const TAU: f64 = 6.283185307179586
+
+/// The lines of one field. Each word holds a dot and the one to its right, 8 bits each.
+pub struct Tape { pub r: Vec<u32>, pub g: Vec<u32>, pub b: Vec<u32>, pub rows: u64, pub field: f64 }
+pub fn blank(rows: u64) -> Tape { Tape { r: Vec.filled<u32>(rows * STRIDE, 0), g: Vec.filled<u32>(rows * STRIDE, 0), b: Vec.filled<u32>(rows * STRIDE, 0), rows: rows, field: 0.0 } }
+
+/// The shaders' random number: always the same one for the same `x`.
+pub fn hash(x: f64) -> f64 {
+    let s = std.f64.sin(x * 12.9898) * 43758.5453
+    s - std.f64.floor(s)
+}
+fn rem(a: f64, b: f64) -> f64 { a - b * std.f64.floor(a / b) }
+
+/// One weighted reading of a line, `c` dots of the incoming picture from where the outgoing dot is.
+@derive(Copy) struct Tap { at: u64, next: u64, t: f32, weight: f32 }
+fn tap(c: f64, weight: f64) -> Tap {
+    // A line is kept in five parts, each a quarter dot on from the last, so that dots side by side in the sum are side by side in memory.
+    let n = std.num.clamp(c * 4.0, -5.0 * (PAD - 2).to_f64(), 5.0 * (PAD - 2).to_f64())
+    let whole = std.f64.floor(n)
+    let k = whole.to_i64() + (PAD * 5).to_i64()
+    let part = (k % 5).to_u64()
+    let q = (k / 5).to_u64()
+    Tap { at: part * LONG + q, next: if part == 4 { q + 1 } else { (part + 1) * LONG + q }, t: (n - whole).to_f32(), weight: weight.to_f32() }
+}
+@inline(always) fn read(line: [f32], t: Tap, x: u64) -> simd<f32, 8> {
+    look.vec.lerp(look.vec.load(line, t.at + x), look.vec.load(line, t.next + x), look.vec.all(t.t))
+}
+
+/// A line of the incoming picture as brightness and two colors, in the five parts that `tap` counts on.
+@overflow(wrap) fn spread(pic: [u8], row: f64, mut flat: [f32], mut line: [f32]) {
+    let f = std.num.clamp(row, 0.0, (IN_H - 1).to_f64())
+    let a = std.num.min(f.to_u64(), IN_H - 2)
+    let t = (f - a.to_f64()).to_f32()
+    let up = pic[a * IN_W * 3..(a + 1) * IN_W * 3]
+    let low = pic[(a + 1) * IN_W * 3..(a + 2) * IN_W * 3]
+    let k: f32 = 1.0 / 255.0
+    for x in 0..IN_W {
+        let r = (up[x * 3].to_f32() * (1.0 - t) + low[x * 3].to_f32() * t) * k
+        let g = (up[x * 3 + 1].to_f32() * (1.0 - t) + low[x * 3 + 1].to_f32() * t) * k
+        let b = (up[x * 3 + 2].to_f32() * (1.0 - t) + low[x * 3 + 2].to_f32() * t) * k
+        let y = 0.299 * r + 0.587 * g + 0.114 * b
+        flat[x] = y
+        flat[IN_W + x] = 0.492 * (b - y)
+        flat[IN_W * 2 + x] = 0.877 * (r - y)
+    }
+    for c in 0..3u64 {
+        let from = flat[c * IN_W..(c + 1) * IN_W]
+        for part in 0..5u64 {
+            let at = (c * 5 + part) * LONG
+            // Place x of a part is 1.25 x + part / 4 dots in: four of them, then five dots on.
+            for x in 0..PAD { line[at + x] = from[0] }
+            for x in PAD..LONG {
+                let n = (x - PAD) * 5 + part
+                let i = n / 4
+                line[at + x] = if i + 1 < IN_W { from[i] + (from[i + 1] - from[i]) * ((n % 4).to_f32() * 0.25) } else { from[IN_W - 1] }
+            }
+        }
+    }
+}
+
+/// Runs `pic` (IN_W by IN_H, 3 bytes a dot) through the look's tape, for field number `field`.
+pub fn run(l: look.Look, pic: [u8], field: f64, mut out: Tape) needs { std.tasks.Tasks } {
+    let rows = l.rows
+    let parity = rem(field, 2.0)
+    let f8 = rem(field, 8.0)
+    let pick = std.f64.floor(hash(rem(field, 4096.0)) * 7.999).to_u64()
+    let slide = std.f64.floor(hash(field * 0.37 + 5.0) * 463.0).to_u64()
+    out.field = field
+    // One line a task: three colors of pairs, one after the other.
+    let all = Vec.filled<u32>(rows * STRIDE * 3, 0)
+    std.tasks.par_for_chunks_mut(mut all, STRIDE * 3) { (row: u64, mut to: [u32]) -> () => one(l, pic, row, parity, f8, pick, slide, mut to) }
+    for row in 0..rows {
+        for i in 0..STRIDE {
+            out.r[row * STRIDE + i] = all[row * STRIDE * 3 + i]
+            out.g[row * STRIDE + i] = all[row * STRIDE * 3 + STRIDE + i]
+            out.b[row * STRIDE + i] = all[row * STRIDE * 3 + STRIDE * 2 + i]
+        }
+    }
+}
+@overflow(wrap) fn one(l: look.Look, pic: [u8], row: u64, parity: f64, f8: f64, pick: u64, slide: u64, mut to: [u32]) {
+    let flat = Vec.filled<f32>(IN_W * 3, 0.0)
+    let line = Vec.filled<f32>(LONG * 15 + 1, 0.0)
+    let v = (row.to_f64() + 0.25 + 0.5 * parity) / l.rows.to_f64()
+    spread(pic, v * IN_H.to_f64() - 0.5, mut flat, mut line)
+    let ly = line[0..LONG * 5]
+    let lu = line[LONG * 5..LONG * 10]
+    let lv = line[LONG * 10..LONG * 15]
+    let px = l.lines.pixels
+    let o = (row * l.lines.w.to_u64() + pick) * 4
+    let push = ((px[o].to_f64() / 255.0 * 65280.0 + px[o + 1].to_f64() / 255.0 * 255.0) / 65535.0 * 2.0 - 1.0) * l.jitter
+    let wide = IN_W.to_f64()
+    let home = 0.125 - push * wide
+    let total = 1.0 + l.ghosts[1] + l.ghosts[3]
+    let ys: Vec<Tap> = []
+    for i in 0..l.luma.len() { ys.push(tap(home - (i.to_f64() - (l.luma.len() / 2).to_f64()) * l.luma_step * wide, l.luma[i] / total)) }
+    for g in 0..2u64 { if l.ghosts[g * 2 + 1] != 0.0 { ys.push(tap(home - l.ghosts[g * 2] * wide, l.ghosts[g * 2 + 1] / total)) } }
+    let cs: Vec<Tap> = []
+    for i in 0..l.chroma.len() { cs.push(tap(home - (i.to_f64() - (l.chroma.len() / 2).to_f64()) * l.chroma_step * wide, l.chroma[i])) }
+    let beat = l.cross != 0.0 || l.crawl != 0.0
+    let ph = TAU * ((if l.pal { 0.75 } else { 0.5 }) * row.to_f64() + (if l.pal { 0.375 } else { 0.25 }) * f8)
+    let yo = Vec.filled<f32>(W, 0.0)
+    let uo = Vec.filled<f32>(W, 0.0)
+    let vo = Vec.filled<f32>(W, 0.0)
+    for k in 0..W / 8 {
+        let x = k * 8
+        let y = look.vec.all(0.0)
+        for t in ys { y = look.vec.fma(read(ly, t, x), look.vec.all(t.weight), y) }
+        let u = look.vec.all(0.0)
+        let w = look.vec.all(0.0)
+        for t in cs { u = look.vec.fma(read(lu, t, x), look.vec.all(t.weight), u); w = look.vec.fma(read(lv, t, x), look.vec.all(t.weight), w) }
+        look.vec.store(y, mut yo, x)
+        look.vec.store(u, mut uo, x)
+        look.vec.store(w, mut vo, x)
+    }
+    if beat {
+        let ws: Vec<Tap> = []
+        for i in 0..8u64 { ws.push(tap(home + (i.to_f64() - 3.5) * 0.25 / l.cycles * wide, l.cross * 0.25)) }
+        let got: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        for x in 0..W {
+            let at = ph + TAU * l.cycles * ((x.to_f64() + 0.5) / W.to_f64() - push)
+            let s = std.f64.sin(at)
+            let c = std.f64.cos(at)
+            if l.cross != 0.0 {
+                for i in 0..8u64 {
+                    let t = ws[i]
+                    got[i] = (ly[t.at + x] + (ly[t.next + x] - ly[t.at + x]) * t.t) * t.weight
+                }
+                // Each reading is an eighth of a turn and a quarter on from the last, counted from the middle.
+                let uu: f64 = 0.0
+                let vv: f64 = 0.0
+                for i in 0..8u64 {
+                    uu += got[i].to_f64() * (s * COS[i] + c * SIN[i])
+                    vv += got[i].to_f64() * (c * COS[i] - s * SIN[i])
+                }
+                uo[x] += uu.to_f32()
+                vo[x] += vv.to_f32()
+            }
+            yo[x] += (l.crawl * (uo[x].to_f64() * s + vo[x].to_f64() * c)).to_f32()
+        }
+    }
+    let c = l.color
+    let nz = l.noise.pixels
+    let nw = l.noise.w.to_u64()
+    let nrow = (row + l.rows * (pick / 4)) * nw + 512 * (pick % 4)
+    let strong = l.noise_range / 0.49804
+    let was: [u32; 3] = [0, 0, 0]
+    for x in 0..W {
+        let y = yo[x].to_f64()
+        let r = y + vo[x].to_f64() / 0.877
+        let b = y + uo[x].to_f64() / 0.492
+        let g = (y - 0.299 * r - 0.114 * b) / 0.587
+        let n = (nrow + ((x * 1024 + 512) / (W * 2) + slide) % 464) * 4
+        for q in 0..3u64 {
+            let o = c[q * 4] * r + c[q * 4 + 1] * g + c[q * 4 + 2] * b + c[q * 4 + 3] + (nz[n + q].to_f64() / 255.0 - 0.50196) * strong
+            let e = (std.num.clamp(o * 0.6 + 0.2, 0.0, 1.0) * 255.0 + 0.5).to_u32()
+            if x == 0 { was[q] = e }
+            to[q * STRIDE + x] = was[q] | (e << 8)
+            was[q] = e
+        }
+    }
+    for q in 0..3u64 { to[q * STRIDE + W] = was[q] | (was[q] << 8) }
+}
+// Of (i - 3.5) quarter turns.
+const COS: [f64; 8] = [0.7071067811865476, -0.7071067811865476, -0.7071067811865476, 0.7071067811865476, 0.7071067811865476, -0.7071067811865476, -0.7071067811865476, 0.7071067811865476]
+const SIN: [f64; 8] = [0.7071067811865476, 0.7071067811865476, -0.7071067811865476, -0.7071067811865476, 0.7071067811865476, 0.7071067811865476, -0.7071067811865476, -0.7071067811865476]

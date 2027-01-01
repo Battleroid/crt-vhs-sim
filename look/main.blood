@@ -1,0 +1,35 @@
+namespace look.main
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let a = std.os.args()
+        try {
+            let l = look.open(a[0])?
+            let raw = std.sys.Fs.read(a[1]) catch { _ => fail look.Problem { says: "no raw" } }
+            let h = std.num.parse_u64(a[3]) ?? 1080
+            let field = std.num.parse_f64(a[4]) ?? 0.0
+            let n = std.num.parse_u64(a[5]) ?? 1
+            let yuv = a.len() > 6
+            let t0 = std.perf.now_ns()
+            let s = look.tube.open(l, (h * 4 / 3 + 4) / 8 * 8, h, 0.5)
+            let t1 = std.perf.now_ns()
+            let t = look.tape.blank(l.rows)
+            let out = Vec.filled<u8>(look.tube.size(s, if yuv { .Yuv } else { .Rgb }), 0)
+            let p1: u64 = 0
+            let p2: u64 = 0
+            for i in 0..n {
+                let a0 = std.perf.now_ns()
+                look.tape.run(l, raw, field + i.to_f64(), mut t)
+                let a1 = std.perf.now_ns()
+                look.tube.draw(l, s, t, if yuv { .Yuv } else { .Rgb }, mut out)
+                p1 += a1 - a0
+                p2 += std.perf.now_ns() - a1
+            }
+            std.sys.Stdio.eprintln("open ${(t1 - t0) / 1000} us, tape ${p1 / n / 1000} us, tube ${p2 / n / 1000} us, threads ${std.tasks.Tasks.width()}")
+            let m = Vec.filled<u8>(768 * l.rows * 3, 0)
+            for y in 0..l.rows { for x in 0..768u64 { m[(y * 768 + x) * 3] = (t.r[y * 769 + x + 1] & 255).to_u8(); m[(y * 768 + x) * 3 + 1] = (t.g[y * 769 + x + 1] & 255).to_u8(); m[(y * 768 + x) * 3 + 2] = (t.b[y * 769 + x + 1] & 255).to_u8() } }
+            std.sys.Fs.write("${a[2]}.mid", m) ?? ()
+            std.sys.Fs.write(a[2], out) catch { _ => fail look.Problem { says: "no write" } }
+            0
+        } catch { e => { std.sys.Stdio.eprintln("crt-look: $e"); 1 } }
+    }
+}
