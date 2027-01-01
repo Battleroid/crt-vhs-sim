@@ -4,5 +4,6 @@ Package {
     deps: [
         Dep { name: "image", source: .Blood, caps: [] }
         Dep { name: "zip", source: .Blood, caps: [] }
+        Dep { name: "sim" }
     ]
 }

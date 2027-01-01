@@ -1,0 +1,275 @@
+namespace look.media
+// Video and sound files, read and written by the ffmpeg on this computer.
+
+/// What a file holds.
+pub struct Clip {
+    pub path: str
+    pub w: u64, pub h: u64          // as it is shown, turned the right way up, with square dots
+    pub num: u64, pub den: u64      // pictures a second: num / den
+    pub secs: f64                   // 0: not known
+    pub moves: bool                 // more than one picture
+    pub sound: bool
+    pub codec: str                  // of the sound
+    pub first: u64                  // which of the file's streams the picture is
+    pub matrix: str                 // how its colors are stored, where that has to be said
+    pub hdr: bool
+}
+/// The ffmpeg on this computer: where it is, how it writes video, and whether it can bring HDR down to what a TV shows. `lack` says what is
+/// wrong when it can't be used.
+pub struct Tools { pub ffmpeg: str = "", pub ffprobe: str = "", pub video: Vec<str> = [], pub flatten: bool = false, pub lack: str = "" }
+
+@derive(std.Json) struct Probe { streams: Vec<Stream> = [], format: Option<Format> = Option.None }
+@derive(std.Json) struct Format { duration: Option<str> = Option.None }
+@derive(std.Json) struct Stream {
+    index: u64 = 0
+    codec_type: str = ""
+    codec_name: str = ""
+    width: u64 = 0
+    height: u64 = 0
+    r_frame_rate: str = ""
+    avg_frame_rate: str = ""
+    nb_frames: str = ""
+    duration: Option<str> = Option.None
+    sample_aspect_ratio: Option<str> = Option.None
+    color_space: Option<str> = Option.None
+    color_transfer: Option<str> = Option.None
+    disposition: Map<str, i64> = Map.new<str, i64>()
+    side_data_list: Vec<Side> = []
+}
+@derive(std.Json) struct Side { rotation: Option<f64> = Option.None }
+
+fn command(program: str, args: [str]) -> std.sys.Command {
+    let c = std.sys.command(program)
+    for a in args { c.args.push(a.clone()) }
+    c
+}
+fn options(reads: bool) -> std.sys.SpawnOptions {
+    let o = std.sys.SpawnOptions.piped()
+    if !reads { o.stdin = .Null }
+    o
+}
+fn add(mut a: Vec<str>, more: [str]) { for s in more { a.push(s.clone()) } }
+/// Finds ffmpeg and what it can do.
+pub fn tools() -> Tools needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let a = std.sys.which("ffmpeg", .BinaryOnly)
+    let b = std.sys.which("ffprobe", .BinaryOnly)
+    if a is .Some(ffmpeg) && b is .Some(ffprobe) {
+        let can = said(ffmpeg, ["-hide_banner", "-v", "error", "-encoders"])
+        let filters = said(ffmpeg, ["-hide_banner", "-v", "error", "-filters"])
+        let video = pick(can)
+        if video.len() == 0 { return Tools { lack: "The ffmpeg on this computer can't write H.264 video. ${advice()}" } }
+        return Tools { ffmpeg: ffmpeg.clone(), ffprobe: ffprobe.clone(), video: move video, flatten: filters.contains(" zscale ") && filters.contains(" tonemap ") }
+    }
+    Tools { lack: advice() }
+}
+/// Stops the work when there is no ffmpeg to do it with.
+pub fn ready(t: Tools) fails { look.Problem } { if t.lack != "" { fail look.Problem { says: t.lack.clone() } } }
+fn advice() -> str {
+    match std.os.target() {
+        .Windows => "Videos need ffmpeg. To install it, run: winget install Gyan.FFmpeg",
+        .MacOs => "Videos need ffmpeg. To install it, run: brew install ffmpeg",
+        _ => "Videos need ffmpeg. Install the ffmpeg package, for example with: sudo apt install ffmpeg",
+    }
+}
+/// The best way this ffmpeg has to write H.264.
+fn pick(can: str) -> Vec<str> {
+    if can.contains(" libx264 ") { return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17"] }
+    if can.contains(" h264_videotoolbox ") { return ["-c:v", "h264_videotoolbox", "-b:v", "30M"] }
+    if can.contains(" h264_mf ") { return ["-c:v", "h264_mf", "-b:v", "30M"] }
+    if can.contains(" libopenh264 ") { return ["-c:v", "libopenh264", "-b:v", "30M"] }
+    []
+}
+fn said(program: str, args: [str]) -> str needs { std.sys.Process } {
+    let o = std.sys.Process.run(command(program, args)) catch { _ => return "" }
+    o.stdout
+}
+
+/// What is in a file, or why it can't be used.
+pub fn look_in(t: Tools, path: str) -> Clip needs { std.sys.Process } fails { look.Problem } {
+    ready(t)?
+    let o = std.sys.Process.run(command(t.ffprobe, ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", "-i", path.clone()])) catch { _ => fail look.Problem { says: "$path is not a video or a picture that ffmpeg can read." } }
+    let p = std.json.decode<Probe>(o.stdout) catch { _ => fail look.Problem { says: "$path is not a video or a picture that ffmpeg can read." } }
+    let c: Option<Clip> = .None
+    let sound = ""
+    for s in p.streams {
+        if s.codec_type == "audio" && sound == "" { sound = s.codec_name.clone() }
+        if s.codec_type == "video" && c is .None && s.width > 0 && (s.disposition.get("attached_pic") ?? 0) == 0 { c = .Some(clip(path, s, p.format)) }
+    }
+    if c is .Some(found) {
+        let k = found
+        k.sound = sound != ""
+        k.codec = sound
+        return k
+    }
+    fail look.Problem { says: if sound != "" { "$path has sound but no picture." } else { "$path is not a video or a picture that ffmpeg can read." } }
+}
+fn clip(path: str, s: Stream, f: Option<Format>) -> Clip {
+    let turn: f64 = 0.0
+    for d in s.side_data_list { if d.rotation is .Some(r) { turn = r } }
+    let quarter = (std.f64.abs(turn) / 90.0 + 0.5).to_u64() % 2 == 1
+    let wide = s.width.to_f64()
+    if ratio(s.sample_aspect_ratio ?? "", ':') is .Some(r) { wide = wide * r.0.to_f64() / r.1.to_f64() }
+    let w = std.num.max((wide + 0.5).to_u64(), 1)
+    let rate = pace(s.r_frame_rate, s.avg_frame_rate)
+    let secs = std.num.parse_f64(s.duration ?? "") ?? 0.0
+    if secs <= 0.0 && f is .Some(whole) { secs = std.num.parse_f64(whole.duration ?? "") ?? 0.0 }
+    let many = (std.num.parse_u64(s.nb_frames) ?? 2) > 1 && secs * rate.0.to_f64() / rate.1.to_f64() > 1.5
+    let curve = s.color_transfer ?? ""
+    let space = s.color_space ?? ""
+    Clip {
+        path: path.clone(), w: if quarter { s.height } else { w }, h: if quarter { w } else { s.height }
+        num: rate.0, den: rate.1, secs: secs, moves: many, sound: false, codec: "", first: s.index
+        matrix: if (space == "" || space == "unknown" || space == "reserved") && s.height >= 720 { "bt709" } else { "" }
+        hdr: curve == "smpte2084" || curve == "arib-std-b67"
+    }
+}
+fn ratio(s: str, by: u8) -> Option<(u64, u64)> {
+    let b: [u8] = s
+    for i in 0..b.len() {
+        if b[i] == by {
+            let n = std.num.parse_u64(s[0..i]) ?? 0
+            let d = std.num.parse_u64(s[i + 1..s.len()]) ?? 0
+            return if n > 0 && d > 0 { .Some((n, d)) } else { .None }
+        }
+    }
+    .None
+}
+const RATES: [(u64, u64); 9] = [(24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (48, 1), (50, 1), (60000, 1001), (60, 1)]
+/// Pictures a second. A phone's video wanders around its rate, so the nearest usual rate is taken when one is near.
+fn pace(top: str, mean: str) -> (u64, u64) {
+    let t = ratio(top, '/') ?? (30, 1)
+    let m = ratio(mean, '/') ?? t
+    let want = m.0.to_f64() / m.1.to_f64()
+    let most = t.0.to_f64() / t.1.to_f64()
+    if most <= 250.0 && std.f64.abs(want / most - 1.0) < 0.0004 { return t }
+    let best = (m.0, m.1)
+    let off: f64 = 0.02
+    for r in RATES {
+        let d = std.f64.abs(want / (r.0.to_f64() / r.1.to_f64()) - 1.0)
+        if d < off { off = d; best = r }
+    }
+    if best.0.to_f64() / best.1.to_f64() > 250.0 { return (60, 1) }
+    best
+}
+
+/// How a picture of `w` by `h` sits in the TV's 960 by 720: its size there, all of it with bars or cropped to `fill`.
+pub fn placed(w: u64, h: u64, fill: bool) -> (u64, u64) {
+    let a = look.tape.IN_W.to_f64() / w.to_f64()
+    let b = look.tape.IN_H.to_f64() / h.to_f64()
+    let k = if fill { std.num.max(a, b) } else { std.num.min(a, b) }
+    let x = std.num.max((w.to_f64() * k + 0.5).to_u64(), 2)
+    let y = std.num.max((h.to_f64() * k + 0.5).to_u64(), 2)
+    (x, y)
+}
+/// The ffmpeg filters that turn a file's picture into what goes in to the tape.
+fn filters(t: Tools, c: Clip, fill: bool) -> str {
+    let (x, y) = placed(c.w, c.h, fill)
+    let s: str = ""
+    if c.moves { s.push("fps=${c.num}/${c.den}:start_time=0,") }
+    if c.hdr && t.flatten { s.push("zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv444p,") }
+    s.push("scale=$x:$y:flags=bicubic+accurate_rnd+full_chroma_int")
+    if c.matrix != "" && !c.hdr { s.push(":in_color_matrix=${c.matrix}") }
+    s.push(if fill { ",crop=960:720" } else { ",pad=960:720:-1:-1" })
+    s.push(",format=rgb24")
+    s
+}
+
+/// A file being read, picture by picture.
+pub struct Reader { child: std.sys.IoChild, got: std.bytes.Bytes, used: u64 }
+pub fn read(t: Tools, c: Clip, fill: bool, from: f64, count: u64) -> Reader needs { std.sys.Process } fails { look.Problem } {
+    let a: Vec<str> = ["-v", "error", "-nostdin"]
+    if from > 0.0 { a.push("-ss"); a.push("$from") }
+    add(mut a, ["-i", c.path.clone(), "-map", "0:${c.first}", "-vf", filters(t, c, fill)])
+    if count > 0 { a.push("-frames:v"); a.push("$count") }
+    add(mut a, ["-f", "rawvideo", "-"])
+    open(t, a)?
+}
+/// A file's sound, as left and right by turns, 32 bits each, `rate` of each a second.
+pub fn listen(t: Tools, c: Clip, rate: u64, from: f64, secs: f64) -> Reader needs { std.sys.Process } fails { look.Problem } {
+    let a: Vec<str> = ["-v", "error", "-nostdin"]
+    if from > 0.0 { a.push("-ss"); a.push("$from") }
+    if secs > 0.0 { a.push("-t"); a.push("$secs") }
+    add(mut a, ["-i", c.path.clone(), "-map", "0:a:0", "-af", "aresample=$rate:async=1:first_pts=0", "-ac", "2", "-f", "f32le", "-"])
+    open(t, a)?
+}
+fn open(t: Tools, a: [str]) -> Reader needs { std.sys.Process } fails { look.Problem } {
+    let k = std.sys.spawn_io(command(t.ffmpeg, a), options(false)) catch { _ => fail look.Problem { says: "ffmpeg did not start." } }
+    Reader { child: move k, got: std.bytes.Bytes.new(), used: 0 }
+}
+/// Fills `to`. Gives how much there was, which is less only at the end.
+pub fn take(mut r: Reader, mut to: [u8]) -> u64 fails { look.Problem } {
+    let have: u64 = 0
+    while have < to.len() {
+        if r.used == r.got.len() {
+            r.got.clear()
+            r.used = 0
+            let n = std.sys.IoChild.read_stdout_some(mut r.child, mut r.got) catch { _ => fail look.Problem { says: "ffmpeg stopped while reading." } }
+            if n == 0 { break }
+        }
+        let n = std.num.min(r.got.len() - r.used, to.len() - have)
+        let _ = std.slice.copy_bytes(mut to[have..have + n], r.got.view_of()[r.used..r.used + n])
+        r.used += n
+        have += n
+    }
+    have
+}
+/// Ends reading. What ffmpeg had to say, if it found fault.
+pub fn done(move r: Reader) -> str needs { std.sys.Process } {
+    let Reader { child, got: _, used: _ } = move r
+    let o = std.sys.IoChild.close(move child) catch { _ => return "" }
+    if o.status == .Code(0) { "" } else { word(o.stderr) }
+}
+pub fn drop(move r: Reader) needs { std.sys.Process } {
+    let Reader { child, got: _, used: _ } = move r
+    std.sys.IoChild.abort(move child)
+}
+/// The last line of what ffmpeg said.
+fn word(s: str) -> str {
+    let last = ""
+    for l in s.lines() { if l.trim().len() > 0 { last = l.trim().clone() } }
+    last
+}
+
+/// A video being written, still without its sound.
+pub struct Writer { child: std.sys.IoChild }
+pub fn write(t: Tools, path: str, w: u64, h: u64, num: u64, den: u64) -> Writer needs { std.sys.Process } fails { look.Problem } {
+    let a: Vec<str> = ["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709", "-s", "${w}x$h", "-r", "$num/$den", "-i", "-"]
+    add(mut a, t.video)
+    add(mut a, ["-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-movflags", "+faststart", path.clone()])
+    let k = std.sys.spawn_io(command(t.ffmpeg, a), options(true)) catch { _ => fail look.Problem { says: "ffmpeg did not start." } }
+    Writer { child: move k }
+}
+pub fn put(mut w: Writer, pic: [u8]) fails { look.Problem } {
+    std.sys.IoChild.write_all(mut w.child, pic) catch { _ => fail look.Problem { says: "ffmpeg stopped while writing." } }
+}
+/// Waits until the file is whole. What ffmpeg had to say, if it failed.
+pub fn finish(move w: Writer) -> str needs { std.sys.Process } {
+    let Writer { child } = move w
+    std.sys.IoChild.close_stdin(mut child)
+    let o = std.sys.IoChild.close(move child) catch { _ => return "ffmpeg stopped" }
+    if o.status == .Code(0) { "" } else { "ffmpeg could not write the video: ${word(o.stderr)}" }
+}
+pub fn abandon(move w: Writer) needs { std.sys.Process } {
+    let Writer { child } = move w
+    std.sys.IoChild.abort(move child)
+}
+
+/// Where the sound of a finished video comes from.
+pub enum Track { Raw { path: str }, Kept { clip: Clip } }
+/// Puts picture and sound in one file.
+pub fn join(t: Tools, picture: str, track: Track, to: str) needs { std.sys.Process } fails { look.Problem } {
+    let a: Vec<str> = ["-v", "error", "-nostdin", "-y", "-i", picture.clone()]
+    match track {
+        .Raw { path } => { add(mut a, ["-f", "s16le", "-ar", "48000", "-ac", "2", "-i", path.clone(), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k"]) },
+        .Kept { clip } => {
+            add(mut a, ["-i", clip.path.clone(), "-map", "0:v", "-map", "1:a:0", "-c:v", "copy"])
+            let as_is = clip.codec == "aac" || clip.codec == "mp3" || clip.codec == "ac3" || clip.codec == "eac3" || clip.codec == "alac"
+            if as_is { add(mut a, ["-c:a", "copy"]) } else { add(mut a, ["-c:a", "aac", "-b:a", "256k"]) }
+        },
+    }
+    add(mut a, ["-movflags", "+faststart", to.clone()])
+    let _ = std.sys.Process.run(command(t.ffmpeg, a)) catch {
+        std.sys.Nonzero { output } => fail look.Problem { says: "ffmpeg could not add the sound: ${word(output.stderr)}" },
+        _ => fail look.Problem { says: "ffmpeg did not start." },
+    }
+}

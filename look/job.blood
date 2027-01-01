@@ -1,0 +1,197 @@
+namespace look.job
+// Renders one file: a picture, or a video with its sound.
+
+/// How files are to be rendered.
+@derive(Copy) pub struct Wish {
+    pub fill: bool = false        // crop to fill the TV instead of bars
+    pub tape: bool = true         // the sound goes through the tape and the TV too
+    pub high: u64 = 1080
+    pub over: bool = false        // files that are there may be replaced
+}
+pub const MASK: f64 = 0.5         // how strongly the mask shows, as in the look's own preview
+
+pub fn wide(high: u64) -> u64 { (high * 4 / 3 + 4) / 8 * 8 }
+
+const STILLS: [str; 12] = [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".tga", ".qoi", ".ppm", ".heic", ".avif"]
+const MOVIES: [str; 17] = [".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mpg", ".mpeg", ".mts", ".m2ts", ".ts", ".wmv", ".flv", ".3gp", ".ogv", ".dv", ".gif"]
+fn ends(path: str, with: [str]) -> bool {
+    let low = path.lower()
+    for e in with { if low.ends_with(e) { return true } }
+    false
+}
+pub fn still(path: str) -> bool { ends(path, STILLS) }
+pub fn known(path: str) -> bool { ends(path, STILLS) || ends(path, MOVIES) }
+
+/// A name without its ending.
+fn bare(leaf: str) -> str {
+    let n = (std.path.extension(leaf) ?? "").len()
+    if n > 0 && leaf.len() > n + 1 { leaf[0..leaf.len() - n - 1].clone() } else { leaf.clone() }
+}
+/// Where a file's result goes: beside it, or in the folder `dir`.
+pub fn named(path: str, dir: str) -> str {
+    let leaf = std.path.file_name(path) ?? path
+    let stem = bare(leaf)
+    let to = "$stem-crt${if still(path) { ".png" } else { ".mp4" }}"
+    std.path.join(if dir != "" { dir } else { std.path.parent(path) ?? "" }, to)
+}
+
+/// How far a job is, in pictures, and the way to stop it. The job runs in a task of its own beside whoever watches.
+pub struct Link { pub done: std.sync.Atomic<u64>, pub all: std.sync.Atomic<u64>, pub stop: std.sync.Atomic<bool> }
+pub fn link() -> Link { Link { done: std.sync.Atomic.new(0u64), all: std.sync.Atomic.new(0u64), stop: std.sync.Atomic.new(false) } }
+fn stopped(k: Link) -> bool { k.stop.load(.Relaxed) }
+
+
+/// Which field of the tape picture `n` of a video shows. A video with half the TV's rate or less always gets fields of one kind, so its lines
+/// stand still.
+pub fn field_of(n: u64, fps: f64, rate: f64) -> f64 {
+    if fps > rate * 1.25 { return std.f64.floor(n.to_f64() / fps * rate + 0.001) }
+    let two = std.f64.floor(rate / fps / 2.0 + 0.5) * 2.0
+    n.to_f64() * std.num.max(two, 1.0)
+}
+
+/// Renders the file at `path` to `to`. Gives whether it was finished: a job that was stopped leaves nothing behind.
+pub fn run(l: look.Look, t: look.media.Tools, path: str, to: str, w: Wish, k: Link) -> bool needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { look.Problem } {
+    if !(std.sys.Fs.exists(path) ?? false) { fail look.Problem { says: "There is no file at $path." } }
+    if path == to { fail look.Problem { says: "The result can't go on top of $path itself." } }
+    if !w.over && (std.sys.Fs.exists(to) ?? false) { fail look.Problem { says: "$to is there already. Use --overwrite to replace it." } }
+    k.done.store(0, .Relaxed)
+    k.all.store(0, .Relaxed)
+    if still(path) { return picture(l, t, path, to, w, k)? }
+    let c = look.media.look_in(t, path)?
+    video(l, t, c, to, w, k)?
+}
+
+fn picture(l: look.Look, t: look.media.Tools, path: str, to: str, w: Wish, k: Link) -> bool needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { look.Problem } {
+    let pic = look.still.open(t, path, w.fill)?
+    let out = shown(l, pic, wide(w.high), w.high)
+    if stopped(k) { return false }
+    look.still.save(to, wide(w.high), w.high, out)?
+    true
+}
+
+/// One picture through the whole look, 3 bytes a dot.
+fn shown(l: look.Look, pic: [u8], wide: u64, high: u64) -> Vec<u8> needs { std.tasks.Tasks } {
+    let t = look.tape.blank(l.rows)
+    look.tape.run(l, pic, 0.0, mut t)
+    let s = look.tube.open(l, wide, high, MASK)
+    let out = Vec.filled<u8>(look.tube.size(s, .Rgb), 0)
+    look.tube.draw(l, s, t, .Rgb, mut out)
+    out
+}
+
+/// A name beside `to` for what is not finished yet.
+fn part(to: str, end: str) -> str {
+    let leaf = std.path.file_name(to) ?? to
+    std.path.join(std.path.parent(to) ?? "", ".$leaf.part$end")
+}
+fn sweep(files: [str]) needs { std.sys.Fs } { for f in files { std.sys.Fs.remove(f) ?? () } }
+
+fn video(l: look.Look, t: look.media.Tools, c: look.media.Clip, to: str, w: Wish, k: Link) -> bool needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { look.Problem } {
+    let low = to.lower()
+    if !(low.ends_with(".mp4") || low.ends_with(".mov") || low.ends_with(".mkv")) { fail look.Problem { says: "$to has to end in .mp4, .mov or .mkv." } }
+    let end = to[to.len() - 4..to.len()].clone()
+    let files = [part(to, ".picture$end"), part(to, ".pcm"), part(to, end)]
+    defer sweep(files)
+    if !shoot(l, t, c, w, files[0], files[1], k)? { return false }
+    let whole = if !c.sound { files[0].clone() } else {
+        look.media.join(t, files[0], if w.tape { .Raw { path: files[1].clone() } } else { .Kept { clip: c.clone() } }, files[2])?
+        files[2].clone()
+    }
+    std.sys.Fs.rename(whole, to) catch { _ => fail look.Problem { says: "Could not write $to." } }
+    true
+}
+/// Draws every picture of a video to one file, and its sound to another.
+fn shoot(l: look.Look, t: look.media.Tools, c: look.media.Clip, w: Wish, seen: str, heard: str, k: Link) -> bool needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { look.Problem } {
+    let fps = c.num.to_f64() / c.den.to_f64()
+    let all = (c.secs * fps + 0.5).to_u64()
+    let pic = Vec.filled<u8>(look.tape.IN_W * look.tape.IN_H * 3, 0)
+    let screen = look.tube.open(l, wide(w.high), w.high, MASK)
+    let tape = look.tape.blank(l.rows)
+    let out = Vec.filled<u8>(look.tube.size(screen, .Yuv), 0)
+    let track = if c.sound && w.tape { ears(l, t, c, heard)? } else { [] } // one, or none
+    let from = look.media.read(t, c, w.fill, 0.0, 0) catch { e => { shut(move track); fail e } }
+    let into = look.media.write(t, seen, screen.w, screen.h, c.num, c.den) catch { e => { shut(move track); look.media.drop(move from); fail e } }
+    let n: u64 = 0
+    let stop = false
+    let wrong: Option<look.Problem> = .None
+    try {
+        loop {
+            k.done.store(n, .Relaxed)
+            k.all.store(std.num.max(all, n), .Relaxed)
+            if stopped(k) { stop = true; break }
+            if look.media.take(mut from, mut pic)? < pic.len() { break }
+            look.tape.run(l, pic, field_of(n, fps, l.rate), mut tape)
+            look.tube.draw(l, screen, tape, .Yuv, mut out)
+            look.media.put(mut into, out)?
+            n += 1
+            for e in mut track { hear(mut e, tape, n.to_f64() / fps)? }
+        }
+    } catch { e => wrong = .Some(e) }
+    shut(move track)
+    if stop || wrong is .Some(_) {
+        look.media.drop(move from)
+        look.media.abandon(move into)
+        if wrong is .Some(e) { fail look.Problem { says: e.says.clone() } }
+        return false
+    }
+    let bad = look.media.done(move from)
+    let worse = look.media.finish(move into)
+    if worse != "" { fail look.Problem { says: worse } }
+    if n == 0 { fail look.Problem { says: "${c.path} has no picture that ffmpeg can read. $bad" } }
+    true
+}
+
+/// The sound on its way: what makes it, what it is made from, the file it goes to, and how many fields of it there are.
+linear struct Ears { sound: look.sound.Sound, from: look.media.Reader, fd: std.os.Fd, fields: u64 }
+fn ears(l: look.Look, t: look.media.Tools, c: look.media.Clip, to: str) -> Vec<Ears> needs { std.sys.Fs, std.sys.Process } fails { look.Problem } {
+    let s = look.sound.open(l)
+    let r = look.media.listen(t, c, look.sound.rate(l), 0.0, 0.0)?
+    look.sound.warm(mut s, mut r) catch { e => { look.media.drop(move r); fail e } }
+    let fd = std.sys.Fs.open(to, .Truncate) catch { _ => { look.media.drop(move r); fail look.Problem { says: "Could not write beside the result." } } }
+    [Ears { sound: move s, from: move r, fd: move fd, fields: 0 }]
+}
+fn shut(move track: Vec<Ears>) needs { std.sys.Fs, std.sys.Process } {
+    for k in move track {
+        let Ears { sound: _, from, fd, fields: _ } = move k
+        look.media.drop(move from)
+        std.sys.Fs.close(move fd) ?? ()
+    }
+}
+/// Goes on with the sound up to `secs`.
+fn hear(mut k: Ears, t: look.tape.Tape, secs: f64) needs { std.sys.Fs } fails { look.Problem } {
+    look.sound.sees(mut k.sound, t)
+    let out: Vec<f32> = []
+    let hz = look.sound.hz(k.sound)
+    while k.fields.to_f64() < secs * hz - 0.001 { look.sound.next(mut k.sound, mut k.from, mut out)?; k.fields += 1 }
+    let b = Vec.filled<u8>(out.len() * 2, 0)
+    for i in 0..out.len() {
+        let v = (out[i] * 32767.0 + 32768.5).to_u32() + 32768 // as an unsigned number, which wraps to the signed one
+        b[i * 2] = (v & 255).to_u8()
+        b[i * 2 + 1] = ((v >> 8) & 255).to_u8()
+    }
+    std.sys.Fs.write_all(k.fd, b) catch { _ => fail look.Problem { says: "The disk is full." } }
+}
+
+/// Color bars, for looking at a look before there is a file.
+fn bars() -> Vec<u8> {
+    let b = Vec.filled<u8>(look.tape.IN_W * look.tape.IN_H * 3, 0)
+    let of: [u64; 8] = [7, 6, 3, 2, 5, 4, 1, 0] // white to black, as red, green and blue bits
+    for i in 0..b.len() / 3 {
+        let x = i % look.tape.IN_W
+        for c in 0..3u64 { if (of[x / 120] >> (2 - c)) & 1 == 1 { b[i * 3 + c] = 191 } }
+    }
+    b
+}
+/// A frame of a file as it will look, `wide` by `high` dots of 3 bytes. `at`: how far into the video, 0 to 1. Without a file: color bars.
+pub fn peek(l: look.Look, t: look.media.Tools, path: str, w: Wish, at: f64, wide: u64, high: u64) -> Vec<u8> needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { look.Problem } {
+    let pic = if path == "" { bars() } else if still(path) { look.still.open(t, path, w.fill)? } else {
+            let c = look.media.look_in(t, path)?
+        let r = look.media.read(t, c, w.fill, c.secs * at, 1)?
+        let b = Vec.filled<u8>(look.tape.IN_W * look.tape.IN_H * 3, 0)
+        let n = look.media.take(mut r, mut b) catch { e => { look.media.drop(move r); fail e } }
+        look.media.drop(move r)
+        if n < b.len() { fail look.Problem { says: "$path has no picture that ffmpeg can read." } }
+        b
+    }
+    shown(l, pic, wide, high)
+}
