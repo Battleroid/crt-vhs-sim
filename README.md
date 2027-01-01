@@ -4,6 +4,10 @@ A VHS deck and a CRT television, simulated from the recording head to the phosph
 
 The simulation is written in Blood and WebGPU, and the models were made with Bob.
 
+[![The demo video: the bench, a magnet on the glass, the seven tubes, the deck pulled apart, and the camcorder walks](https://github.com/Battleroid/crt-vhs-sim/blob/pr-media/pr-9/demo-preview.webp?raw=true)](https://github.com/Battleroid/crt-vhs-sim/blob/pr-media/pr-9/crt-sim-demo-1080p60.mp4?raw=true)
+
+*Demo video, 88 seconds with sound: [1080p60, 49 MB](https://github.com/Battleroid/crt-vhs-sim/blob/pr-media/pr-9/crt-sim-demo-1080p60.mp4?raw=true) or [720p, 10 MB](https://github.com/Battleroid/crt-vhs-sim/blob/pr-media/pr-9/crt-sim-demo-720p.mp4?raw=true). How it was made: [demo-video](demo-video).*
+
 ![The workbench: a TV with a magnet held to its glass, a video deck with its lid off, and tools around them](docs/images/bench.jpg)
 
 ## Run

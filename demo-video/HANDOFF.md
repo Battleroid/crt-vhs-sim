@@ -47,7 +47,7 @@ The scripts expect these folders. One search and replace of each path moves them
 
 1. In `tools/`: `npm install webgpu@0.6.2 jsdom@31.3.0 @napi-rs/canvas@1.2.1`. Put `Barlow-SemiBold.ttf` from Google Fonts in `build/`. You also need ffmpeg, ripgrep, and Python with numpy.
 2. Copy `web/` to `sim/` and apply `page.patch` there.
-3. Get the three videos that are not made here from the [`pr-media` branch](MEDIA_URL): `clip.mp4` goes in `own/`, and `tui.mp4` and `out.mp4` in `takes/`, with the files in `takes/` here.
+3. Get the three videos that are not made here from the [`pr-media` branch](https://github.com/Battleroid/crt-vhs-sim/tree/pr-media/pr-9): `clip.mp4` goes in `own/`, and `tui.mp4` and `out.mp4` in `takes/`, with the files in `takes/` here.
 4. In `host/`: `node snap.mjs` saves the bench with its tape recorded.
 5. `bash open.sh`, `bash tubes.sh`, then `node shots.mjs NAME` for wear, magnet, phone, apart, drum, display, beam, toy, and off. Run `node shots.mjs own` twice: the first tapes the clip and its copies.
 6. `node walks.mjs mall walk`, `node walks.mjs mall digital night`, `node walks.mjs dream water street`, `node game.mjs`.
