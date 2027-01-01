@@ -1,0 +1,103 @@
+namespace look.still
+// Single pictures: read and written without ffmpeg, except for the kinds only ffmpeg knows.
+
+const W: u64 = look.tape.IN_W
+const H: u64 = look.tape.IN_H
+
+/// A picture file the way the tape takes it: turned the right way up, and placed in the TV's frame.
+pub fn open(t: look.media.Tools, path: str, fill: bool) -> Vec<u8> needs { std.sys.Fs, std.sys.Process } fails { look.Problem } {
+    let data = std.sys.Fs.read(path) catch { _ => fail look.Problem { says: "Could not read $path." } }
+    let pic = image.decode(data, image.Caps { max_pixels: 250000000 }) catch { _ => return asked(t, path, fill)? }
+    let turn = orientation(data)
+    let w = pic.w.to_u64()
+    let h = pic.h.to_u64()
+    let (x, y) = if turn > 4 { look.media.placed(h, w, fill) } else { look.media.placed(w, h, fill) }
+    let small = image.resize_with_cap(pic, (if turn > 4 { y } else { x }).to_u32(), (if turn > 4 { x } else { y }).to_u32(), 250000000) catch { _ => fail look.Problem { says: "$path is too large." } }
+    frame(small, turn, x, y)
+}
+/// The first picture of a file that only ffmpeg can read.
+fn asked(t: look.media.Tools, path: str, fill: bool) -> Vec<u8> needs { std.sys.Fs, std.sys.Process } fails { look.Problem } {
+    let c = look.media.look_in(t, path)?
+    let r = look.media.read(t, c, fill, 0.0, 1)?
+    let b = Vec.filled<u8>(W * H * 3, 0)
+    let n = look.media.take(mut r, mut b) catch { e => { look.media.drop(move r); fail e } }
+    look.media.drop(move r)
+    if n < b.len() { fail look.Problem { says: "$path is not a picture that can be read." } }
+    b
+}
+/// Centers a picture of `x` by `y`, once turned, on black. What sticks out is cut off.
+fn frame(p: image.Image, turn: u64, x: u64, y: u64) -> Vec<u8> {
+    let out = Vec.filled<u8>(W * H * 3, 0)
+    let w = p.w.to_u64()
+    let left = (W.to_i64() - x.to_i64()) / 2
+    let top = (H.to_i64() - y.to_i64()) / 2
+    for j in 0..H {
+        let b = j.to_i64() - top
+        if b < 0 || b >= y.to_i64() { continue }
+        for i in 0..W {
+            let a = i.to_i64() - left
+            if a < 0 || a >= x.to_i64() { continue }
+            let (u, v) = (a.to_u64(), b.to_u64())
+            // Where that dot is in the file, for each of the eight ways a camera can have been held.
+            let (fx, fy) = match turn {
+                2 => (x - 1 - u, v),
+                3 => (x - 1 - u, y - 1 - v),
+                4 => (u, y - 1 - v),
+                5 => (v, u),
+                6 => (v, x - 1 - u),
+                7 => (y - 1 - v, x - 1 - u),
+                8 => (y - 1 - v, u),
+                _ => (u, v),
+            }
+            let o = (fy * w + fx) * 4
+            let solid = p.pixels[o + 3].to_u32()
+            for c in 0..3u64 { out[(j * W + i) * 3 + c] = ((p.pixels[o + c].to_u32() * solid + 127) / 255).to_u8() }
+        }
+    }
+    out
+}
+/// How a JPEG says its camera was held: 1 to 8, 1 being upright.
+pub fn orientation(d: [u8]) -> u64 {
+    if d.len() < 4 || d[0] != 255 || d[1] != 216 { return 1 }
+    let at: u64 = 2
+    while at + 4 < d.len() && d[at] == 255 && d[at + 1] != 218 {
+        let size = (d[at + 2].to_u64() << 8) | d[at + 3].to_u64()
+        if d[at + 1] == 225 && size > 16 && at + 2 + size <= d.len() && d[at + 4] == 'E' && d[at + 5] == 'x' { return inside(d[at + 10..at + 2 + size]) }
+        at += 2 + size
+    }
+    1
+}
+fn inside(t: [u8]) -> u64 {
+    let little = t[0] == 'I'
+    let dir = number(t, 4, 4, little)
+    if dir + 2 > t.len() { return 1 }
+    for i in 0..number(t, dir, 2, little) {
+        let o = dir + 2 + i * 12
+        if o + 12 > t.len() { break }
+        if number(t, o, 2, little) == 0x0112 { return std.num.clamp(number(t, o + 8, 2, little), 1, 8) }
+    }
+    1
+}
+fn number(t: [u8], at: u64, n: u64, little: bool) -> u64 {
+    let v: u64 = 0
+    for i in 0..n { v = (v << 8) | (if at + n <= t.len() { t[at + (if little { n - 1 - i } else { i })].to_u64() } else { 0 }) }
+    v
+}
+
+/// Writes a picture of 3 bytes a dot, as the name's ending says.
+pub fn save(to: str, w: u64, h: u64, rgb: [u8]) needs { std.sys.Fs } fails { look.Problem } {
+    let p = image.Image { w: w.to_u32(), h: h.to_u32(), pixels: Vec.filled<u8>(w * h * 4, 255) }
+    for i in 0..w * h { for c in 0..3u64 { p.pixels[i * 4 + c] = rgb[i * 3 + c] } }
+    let low = to.lower()
+    let data = if low.ends_with(".png") { image.png_encode(p) ?? [] } else if low.ends_with(".jpg") || low.ends_with(".jpeg") { image.jpeg_encode(p, 95) ?? [] } else {
+        fail look.Problem { says: "$to has to end in .png or .jpg." }
+    }
+    if data.len() == 0 { fail look.Problem { says: "Could not make $to." } }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(to), .Truncate, 0o644) catch { _ => fail look.Problem { says: "Could not write $to." } }
+    let whole = try { std.sys.Fs.write_all(fd, data)?; true } catch { _ => false }
+    std.sys.Fs.close(move fd) ?? ()
+    if !whole {
+        std.sys.Fs.remove(to) ?? ()
+        fail look.Problem { says: "Could not write all of $to. The disk may be full." }
+    }
+}

@@ -1,0 +1,332 @@
+namespace look.tube
+// Pass 2: the beam, the mask, the phosphor and the glass. The same sums as crt_tube in an exported shader, eight dots at a time.
+const TAU: f64 = 6.283185307179586
+const MAPS: u64 = 15      // across for three beams, down for three, and the three colors each beam makes
+const GX: u64 = 241       // places where light that went sideways in the glass is added up
+const GY: u64 = 181
+pub const STRIP: u64 = 8  // rows a task
+
+/// What stays the same from picture to picture at one size.
+pub struct Screen {
+    pub w: u64, pub h: u64
+    nodes: u64                        // one for every eight dots, and the last
+    maps: Vec<f32>                    // for each row, MAPS lines of nodes
+    ma: Vec<f32>, mb: Vec<f32>        // the mask along a row, three colors one after the other
+    mk: Vec<f32>                      // and how each row weighs them: a part that stays, and two that follow ma and mb
+    masked: bool
+    at: Vec<f32>                      // for each place of the glass, where the middle beam lands
+    px: f64
+}
+
+fn pair(p: [u8], w: u64, x: u64, y: u64, high: u64, c: u64) -> f64 {
+    let a = (y * w + x) * 4 + c
+    let b = ((y + high) * w + x) * 4 + c
+    (p[a].to_f64() * 256.0 + p[b].to_f64()) / 65535.0 * 2.0 - 1.0
+}
+/// How far beam `c` lands from where it was sent, as a share of the picture. `top`: 0 across, 98 down.
+fn warp(l: look.Look, u: f64, v: f64, top: u64, c: u64) -> f64 {
+    let gx = std.num.clamp(u, 0.0, 1.0) * 63.999
+    let gy = std.num.clamp(v, 0.0, 1.0) * 47.999
+    let x = gx.to_u64()
+    let y = gy.to_u64()
+    let fx = gx - x.to_f64()
+    let fy = gy - y.to_f64()
+    let p = l.warp.pixels
+    let w = l.warp.w.to_u64()
+    let a = pair(p, w, x, y + top, 49, c) * (1.0 - fx) + pair(p, w, x + 1, y + top, 49, c) * fx
+    let b = pair(p, w, x, y + top + 1, 49, c) * (1.0 - fx) + pair(p, w, x + 1, y + top + 1, 49, c) * fx
+    (a * (1.0 - fy) + b * fy) * l.warp_range
+}
+/// Color `c` of what beam `gun` makes at a place.
+fn tint(l: look.Look, u: f64, v: f64, gun: u64, c: u64) -> f64 {
+    let w = l.tint.w.to_u64()
+    let h = l.tint.h.to_u64()
+    let x = std.num.clamp(u * w.to_f64() - 0.5, 0.0, (w - 1).to_f64())
+    let y = std.num.clamp((std.num.clamp(v, 0.003, 0.997) + gun.to_f64()) / 3.0 * h.to_f64() - 0.5, 0.0, (h - 1).to_f64())
+    let xi = std.num.min(x.to_u64(), w - 2)
+    let yi = std.num.min(y.to_u64(), h - 2)
+    let fx = x - xi.to_f64()
+    let fy = y - yi.to_f64()
+    let p = l.tint.pixels
+    let a = (yi * w + xi) * 4 + c
+    let b = a + w * 4
+    ((p[a].to_f64() * (1.0 - fx) + p[a + 4].to_f64() * fx) * (1.0 - fy) + (p[b].to_f64() * (1.0 - fx) + p[b + 4].to_f64() * fx) * fy) / 255.0
+}
+fn smooth(a: f64, b: f64, x: f64) -> f64 {
+    let t = std.num.clamp((x - a) / (b - a), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// What the slots of a column let through at a height of `t` slots.
+fn gap(t: f64) -> f64 { smooth(0.03, 0.11, std.f64.abs(t - std.f64.floor(t) - 0.5)) / 0.86 }
+
+/// Gets a screen of `w` by `h` ready. `w` is a multiple of 8. `amount`: how strongly the mask shows, 0 to 1.
+pub fn open(l: look.Look, w: u64, h: u64, amount: f64) -> Screen needs { std.tasks.Tasks } {
+    let nodes = w / 8 + 1
+    let wide = w.to_f64()
+    let high = h.to_f64()
+    let maps = Vec.filled<f32>(h * MAPS * nodes, 0.0)
+    std.tasks.par_for_chunks_mut(mut maps, MAPS * nodes) { (y: u64, mut to: [f32]) -> () =>
+        let v = (y.to_f64() + 0.5) / high
+        for i in 0..nodes {
+            let u = ((i * 8).to_f64() + 0.5) / wide
+            for c in 0..3u64 {
+                to[c * nodes + i] = warp(l, u, v, 0, c).to_f32()
+                to[(3 + c) * nodes + i] = warp(l, u, v, 98, c).to_f32()
+                for q in 0..3u64 { to[(6 + c * 3 + q) * nodes + i] = (tint(l, u, v, c, q) * l.gain).to_f32() }
+            }
+        }
+    }
+    let shown = amount * smooth(2.0, 4.0, wide / l.columns)
+    let ma = Vec.filled<f32>(w * 3, 0.0)
+    let mb = Vec.filled<f32>(w * 3, 0.0)
+    let mk = Vec.filled<f32>(h * 9, 0.0)
+    let masked = shown > 0.0 && l.mask != .None
+    if masked {
+        for c in 0..3u64 {
+            let cc = c.to_f64()
+            for x in 0..w {
+                let p = (x.to_f64() + 0.5) / wide * l.columns
+                if l.mask == .Dots { ma[c * w + x] = std.f64.cos(TAU * (p - cc * 0.5)).to_f32() } else {
+                    let s = 0.5 + 0.5 * std.f64.cos(TAU * (p - (cc * 2.0 + 1.0) / 6.0))
+                    let m = (s * s / 0.375).to_f32()
+                    if l.mask == .Grille || p.to_u64() % 2 == 0 { ma[c * w + x] = m } else { mb[c * w + x] = m }
+                }
+            }
+            for y in 0..h {
+                let p = (y.to_f64() + 0.5) / high / l.aspect * l.columns
+                let k: [f64; 3] = match l.mask {
+                    .Dots => { let q = TAU * (p - cc * 0.288675); [1.0 + std.f64.cos(1.1547 * q) / 1.5, 2.0 * std.f64.cos(0.57735 * q) / 1.5, 0.0] },
+                    .Slot => [0.0, gap(p / 1.25), gap(p / 1.25 + 0.5)],
+                    .Grille | .None => [0.0, 1.0, 1.0],
+                }
+                mk[(y * 3 + c) * 3] = (1.0 - shown + shown * k[0]).to_f32()
+                mk[(y * 3 + c) * 3 + 1] = (shown * k[1]).to_f32()
+                mk[(y * 3 + c) * 3 + 2] = (shown * k[2]).to_f32()
+            }
+        }
+    }
+    let at = Vec.filled<f32>(GX * GY * 2, 0.0)
+    for j in 0..GY {
+        for i in 0..GX {
+            let u = i.to_f64() / (GX - 1).to_f64()
+            let v = j.to_f64() / (GY - 1).to_f64()
+            at[(j * GX + i) * 2] = (u + warp(l, u, v, 0, 1)).to_f32()
+            at[(j * GX + i) * 2 + 1] = (v + warp(l, u, v, 98, 1)).to_f32()
+        }
+    }
+    Screen { w: w, h: h, nodes: nodes, maps: move maps, ma: move ma, mb: move mb, mk: move mk, masked: masked, at: move at, px: l.rows.to_f64() / high }
+}
+
+/// Light that went sideways in the glass: twelve places round each one, added up.
+fn glass(l: look.Look, s: Screen, t: look.tape.Tape) -> Vec<f32> needs { std.tasks.Tasks } {
+    let curve = [std.f64.pow(std.num.max((i.to_f64() / 4080.0 - 0.2) / 0.6 + l.lift, 0.0), l.gamma).to_f32() for i in 0..4097u64]
+    let off: [(f64, f64); 12] = [(0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]
+    for k in 0..12u64 {
+        let a = k.to_f64() * 2.3999632
+        let d = l.halo_r * std.f64.sqrt((k.to_f64() + 0.5) / 12.0) * 1.6
+        off[k] = (d * std.f64.cos(a), d * std.f64.sin(a) * l.aspect)
+    }
+    let out = Vec.filled<f32>(GX * GY * 3, 0.0)
+    let share = (l.halo / 12.0).to_f32()
+    let rows = t.rows.to_f64()
+    let at = s.at.view_of()
+    std.tasks.par_for_chunks_mut(mut out, GX * 3) { (j: u64, mut to: [f32]) -> () =>
+        for i in 0..GX {
+            let u = at[(j * GX + i) * 2].to_f64()
+            let v = at[(j * GX + i) * 2 + 1].to_f64()
+            for o in off {
+                let x = std.num.clamp(u + o.0, 0.0, 1.0) * look.tape.W.to_f64() + 0.5
+                let y = std.num.clamp(std.num.clamp(v + o.1, 0.0, 1.0) * rows - 0.5, 0.0, rows - 1.0)
+                let xi = std.num.min(x.to_u64(), look.tape.STRIDE - 1)
+                let yi = std.num.min(y.to_u64(), t.rows - 2)
+                let fx = ((x - xi.to_f64()) * 256.0).to_u32()
+                let fy = ((y - yi.to_f64()) * 256.0).to_u32()
+                let p = yi * look.tape.STRIDE + xi
+                to[i * 3] += curve[mix4(t.r[p], t.r[p + look.tape.STRIDE], fx, fy)] * share
+                to[i * 3 + 1] += curve[mix4(t.g[p], t.g[p + look.tape.STRIDE], fx, fy)] * share
+                to[i * 3 + 2] += curve[mix4(t.b[p], t.b[p + look.tape.STRIDE], fx, fy)] * share
+            }
+        }
+    }
+    out
+}
+/// Between two pairs of neighbors, in sixteenths of a step of 255.
+@inline(always) fn mix4(a: u32, b: u32, fx: u32, fy: u32) -> u64 {
+    let p = (a & 255) * (256 - fx) + (a >> 8) * fx
+    let q = (b & 255) * (256 - fx) + (b >> 8) * fx
+    ((p * (256 - fy) + q * fy + 2048) >> 12).to_u64()
+}
+
+/// How a finished row is stored: 3 bytes a dot, or the brightness and halved colors that video files hold.
+@derive(Copy, Eq) pub enum Store { Rgb, Yuv }
+pub fn size(s: Screen, how: Store) -> u64 { if how == .Rgb { s.w * s.h * 3 } else { s.w * s.h * 3 / 2 } }
+
+@inline(always) fn pairs(t: [u32], at: simd<i32, 8>) -> simd<i32, 8> {
+    let a = at.to_array()
+    std.simd.i32x8.from_array([t[a[0].to_u64()].to_i32(), t[a[1].to_u64()].to_i32(), t[a[2].to_u64()].to_i32(), t[a[3].to_u64()].to_i32(), t[a[4].to_u64()].to_i32(), t[a[5].to_u64()].to_i32(), t[a[6].to_u64()].to_i32(), t[a[7].to_u64()].to_i32()])
+}
+const RAMP: [f32; 8] = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875]
+
+/// Draws the lines of `t` on the screen. `out` gets `size(s, how)` bytes.
+pub fn draw(l: look.Look, s: Screen, t: look.tape.Tape, how: Store, mut out: Vec<u8>) needs { std.tasks.Tasks } {
+    let halo = glass(l, s, t)
+    let step = if how == .Rgb { s.w * 3 * STRIP } else { s.w * STRIP * 3 / 2 }
+    let whole = (s.h + STRIP - 1) / STRIP
+    let odd = t.field - 2.0 * std.f64.floor(t.field * 0.5) > 0.5
+    if how == .Rgb {
+        std.tasks.par_for_chunks_mut(mut out, step) { (k: u64, mut to: [u8]) -> () => strip(l, s, t, halo, odd, k * STRIP, std.num.min(STRIP, s.h - k * STRIP), how, mut to) }
+        return
+    }
+    let parts = Vec.filled<u8>(step * whole, 0)
+    std.tasks.par_for_chunks_mut(mut parts, step) { (k: u64, mut to: [u8]) -> () => strip(l, s, t, halo, odd, k * STRIP, std.num.min(STRIP, s.h - k * STRIP), how, mut to) }
+    let luma = s.w * s.h
+    for k in 0..whole {
+        let n = std.num.min(STRIP, s.h - k * STRIP)
+        let from = k * step
+        let _ = std.slice.copy_bytes(mut out.slice_mut(k * STRIP * s.w, (k * STRIP + n) * s.w), parts[from..from + s.w * n])
+        let q = s.w / 2 * (n / 2)
+        let a = luma + k * STRIP / 2 * (s.w / 2)
+        let _ = std.slice.copy_bytes(mut out.slice_mut(a, a + q), parts[from + s.w * STRIP..from + s.w * STRIP + q])
+        let b = a + luma / 4
+        let _ = std.slice.copy_bytes(mut out.slice_mut(b, b + q), parts[from + s.w * STRIP * 5 / 4..from + s.w * STRIP * 5 / 4 + q])
+    }
+}
+
+@overflow(wrap) fn strip(l: look.Look, s: Screen, t: look.tape.Tape, halo: [f32], odd: bool, top: u64, n: u64, how: Store, mut to: [u8]) {
+    let row = Vec.filled<f32>(s.w * 3, 0.0)
+    let sum = Vec.filled<f32>(s.w * 3, 0.0)
+    let glow = Vec.filled<f32>(s.nodes * 3, 0.0)
+    let w = s.w
+    for i in 0..n {
+        let y = top + i
+        // The glass's light, at this row's nodes.
+        let v = (y.to_f64() + 0.5) / s.h.to_f64() * (GY - 1).to_f64()
+        let j = std.num.min(v.to_u64(), GY - 2)
+        let fv = (v - j.to_f64()).to_f32()
+        for k in 0..s.nodes {
+            let u = std.num.min(((k * 8).to_f64() + 0.5) / w.to_f64(), 1.0) * (GX - 1).to_f64()
+            let g = std.num.min(u.to_u64(), GX - 2)
+            let fu = (u - g.to_f64()).to_f32()
+            for c in 0..3u64 {
+                let a = (j * GX + g) * 3 + c
+                let p = halo[a] + (halo[a + 3] - halo[a]) * fu
+                let q = halo[a + GX * 3] + (halo[a + GX * 3 + 3] - halo[a + GX * 3]) * fu
+                glow[c * s.nodes + k] = p + (q - p) * fv
+            }
+        }
+        line(l, s, t, glow, odd, y, mut row)
+        if how == .Rgb {
+            for k in 0..w / 8 {
+                for c in 0..3u64 {
+                    let v = look.vec.near(look.vec.load(row, c * w + k * 8) * look.vec.all(255.0)).to_array()
+                    for e in 0..8u64 { to[(i * w + k * 8 + e) * 3 + c] = v[e].to_u8() }
+                }
+            }
+            continue
+        }
+        for k in 0..w / 8 {
+            let x = k * 8
+            let (r, g, b) = (look.vec.load(row, x), look.vec.load(row, w + x), look.vec.load(row, w * 2 + x))
+            let v = look.vec.near(look.vec.fma(r, look.vec.all(46.5594), look.vec.fma(g, look.vec.all(156.6288), look.vec.fma(b, look.vec.all(15.8118), look.vec.all(16.0))))).to_array()
+            for e in 0..8u64 { to[i * w + x + e] = v[e].to_u8() }
+        }
+        // Color is kept for every other dot of every other row: the mean of four.
+        for k in 0..w * 3 / 8 { look.vec.store(if i % 2 == 0 { look.vec.load(row, k * 8) } else { look.vec.load(sum, k * 8) + look.vec.load(row, k * 8) }, mut sum, k * 8) }
+        if i % 2 == 0 { continue }
+        for x in 0..w / 2 {
+            let r = (sum[x * 2] + sum[x * 2 + 1]) * 0.25
+            let g = (sum[w + x * 2] + sum[w + x * 2 + 1]) * 0.25
+            let b = (sum[w * 2 + x * 2] + sum[w * 2 + x * 2 + 1]) * 0.25
+            to[w * STRIP + i / 2 * (w / 2) + x] = (r * -25.6640 + g * -86.3360 + b * 112.0 + 128.5).to_u8()
+            to[w * STRIP * 5 / 4 + i / 2 * (w / 2) + x] = (r * 112.0 + g * -101.7303 + b * -10.2697 + 128.5).to_u8()
+        }
+    }
+}
+
+/// One row of the screen, as a monitor is sent it: three colors one after the other, 0 to 1.
+@overflow(wrap) fn line(l: look.Look, s: Screen, t: look.tape.Tape, glow: [f32], odd: bool, y: u64, mut row: [f32]) {
+    let n = s.nodes
+    let w = s.w
+    let maps = s.maps[y * MAPS * n..(y + 1) * MAPS * n]
+    let ramp = std.simd.f32x8.from_array(RAMP)
+    let rows = t.rows.to_f64()
+    let v = (y.to_f64() + 0.5) / s.h.to_f64()
+    // The field being drawn, and what is left of the one before, half a line away.
+    let now = v * rows - 0.25 - (if odd { 0.5 } else { 0.0 })
+    let old = v * rows - 0.25 - (if odd { 0.0 } else { 0.5 })
+    let both = l.blend > 0.0
+    let fresh = wide((1.0 - l.blend) * (1.0 - l.halo) / 2.5066)
+    let stale = wide(l.blend * (1.0 - l.halo) / 2.5066)
+    let last = std.simd.i32x8.splat((t.rows - 1).to_i32())
+    let zero = std.simd.i32x8.splat(0)
+    let stride = std.simd.i32x8.splat(look.tape.STRIDE.to_i32())
+    let scale = wide(1.0 / (0.6 * 255.0))
+    let base = wide(l.lift - 0.2 / 0.6)
+    let gamma = wide(l.gamma)
+    let spot = wide(l.spot * l.spot + 0.16 * s.px * s.px)
+    let grow = wide(l.growth * l.growth)
+    let one = wide(1.0)
+    let half = wide(0.5)
+    let reach = wide(1.5)
+    let planes: [[u32]; 3] = [t.r.view_of(), t.g.view_of(), t.b.view_of()]
+    for b in 0..n - 1 {
+        let x = b * 8
+        let u = look.vec.fma(ramp, wide(8.0 / w.to_f64()), wide((x.to_f64() + 0.5) / w.to_f64()))
+        let red = wide(0.0)
+        let green = wide(0.0)
+        let blue = wide(0.0)
+        for c in 0..3u64 {
+            let plane = planes[c]
+            let uu = u + between(maps, (c) * n + b, ramp)
+            let dv = between(maps, (3 + c) * n + b, ramp)
+            let q0 = look.vec.fma(dv, wide(rows), wide(now))
+            let q1 = look.vec.fma(dv, wide(rows), wide(old))
+            let sx = look.vec.fma(uu, wide(look.tape.W.to_f64()), half)
+            let xi = std.simd.i32x8.min(std.simd.i32x8.max(look.vec.floor(sx), zero), stride - std.simd.i32x8.splat(1))
+            let fx = sx - look.vec.to_f(xi)
+            let high = look.vec.floor(look.vec.max(q0, q1) + half) + std.simd.i32x8.splat(1)
+            let e = wide(0.0)
+            for j in 0..(if both { 4u64 } else { 3u64 }) {
+                let r = high - std.simd.i32x8.splat(j.to_i32())
+                let at = std.simd.i32x8.min(std.simd.i32x8.max(r, zero), last) * stride + xi
+                let p = pairs(plane, at)
+                let p0 = look.vec.to_f(p & std.simd.i32x8.splat(255))
+                let p1 = look.vec.to_f(p >> std.simd.i32x8.splat(8))
+                let lit = look.vec.pow(look.vec.max(look.vec.fma(look.vec.lerp(p0, p1, fx), scale, base), wide(0.0)), gamma)
+                let size = look.vec.fma(lit, grow, spot)
+                let k = wide(-0.72134752) / size
+                let rr = look.vec.to_f(r)
+                let d0 = q0 - rr
+                let g = look.vec.only((d0 < reach) & (d0 >= -reach), look.vec.exp2(d0 * d0 * k)) * fresh
+                if both {
+                    let d1 = q1 - rr
+                    g = look.vec.fma(look.vec.only((d1 < reach) & (d1 >= -reach), look.vec.exp2(d1 * d1 * k)), stale, g)
+                }
+                e = look.vec.fma(lit * g, one / look.vec.sqrt(size), e)
+            }
+            let vv = wide(v) + dv
+            e = look.vec.only((uu >= wide(0.0)) & (uu <= one) & (vv >= wide(0.0)) & (vv <= one), e)
+            if s.masked {
+                let m = look.vec.fma(look.vec.load(s.ma, c * w + x), look.vec.all(s.mk[(y * 3 + c) * 3 + 1]), look.vec.all(s.mk[(y * 3 + c) * 3]))
+                e = e * look.vec.fma(look.vec.load(s.mb, c * w + x), look.vec.all(s.mk[(y * 3 + c) * 3 + 2]), m)
+            }
+            e = e + between(glow, c * n + b, ramp)
+            red = look.vec.fma(e, between(maps, (6 + c * 3) * n + b, ramp), red)
+            green = look.vec.fma(e, between(maps, (7 + c * 3) * n + b, ramp), green)
+            blue = look.vec.fma(e, between(maps, (8 + c * 3) * n + b, ramp), blue)
+        }
+        look.vec.store(shown(red), mut row, x)
+        look.vec.store(shown(green), mut row, w + x)
+        look.vec.store(shown(blue), mut row, w * 2 + x)
+    }
+}
+/// Eight dots between a node and the next.
+@inline(always) fn between(a: [f32], at: u64, ramp: simd<f32, 8>) -> simd<f32, 8> { look.vec.lerp(look.vec.all(a[at]), look.vec.all(a[at + 1]), ramp) }
+@inline(always) fn wide(x: f64) -> simd<f32, 8> { look.vec.all(x.to_f32()) }
+/// Linear light to what a monitor is sent, with a soft top.
+@inline(always) fn shown(c: simd<f32, 8>) -> simd<f32, 8> {
+    let over = look.vec.max(c - look.vec.all(0.8), look.vec.all(0.0))
+    let x = look.vec.min(look.vec.max(c, look.vec.all(0.0)), look.vec.all(0.8)) + look.vec.all(0.2) * (look.vec.all(1.0) - look.vec.exp2(over * look.vec.all(-7.2134752)))
+    std.simd.f32x8.select(x < look.vec.all(0.0031308), x * look.vec.all(12.92), look.vec.fma(look.vec.pow(x, look.vec.all(0.416667)), look.vec.all(1.055), look.vec.all(-0.055)))
+}

@@ -1,0 +1,219 @@
+namespace look.sound
+// A video's sound through the same tape, deck and TV as the page's: laid on the tape, copied as often as the look was, and heard by the
+// simulator's own ear while the deck plays. The deck runs a field at a time beside the picture, so the two stay together.
+
+const PER: f64 = 48000.0 / 59.94    // places in the tape's store a track, as in sim.audio
+const STEP: u64 = 999               // tracks of the tape that are made at once: a whole number of places
+const STEP_PLACES: u64 = 800000
+const PRE: u64 = 70                 // tracks that come round again before each such piece, for what settles slowly
+const POST: u64 = 40
+const FROM: f64 = 90.0              // where on its tape the deck finds the video's start
+const LAP: f64 = 2000.0             // the deck's tape goes round after this many tracks; all of it is alike
+pub const RATE: u64 = 48000         // of what comes out
+
+pub struct Sound {
+    v: Vec<f64>, near: Vec<f64>, straight: bool, kind: u64, copies: u64
+    world: sim.state.World
+    ear: sim.audio.Ear              // hears the deck and the TV
+    desk: sim.audio.Ear             // lays the sound on the tape
+    hz: f64                         // fields a second
+    lap: f64                        // how far round the deck's tape has gone
+    piece: u64                      // the part of the tape that is in
+    pcm: Vec<f32>, last: bool       // what goes on it, and whether there is no more
+    wait: f64                       // the part of a moment left over from the last field
+    lum: Vec<f32>, beam: f64, ab: f64, av: f64
+}
+
+/// How the look's tape and wires were set. Looks exported before the sound was added are played from a tape in SP, copied from nothing, or
+/// straight from the antenna when that is what the TV was tuned to.
+fn heard(l: look.Look, v: [f64]) -> look.Heard {
+    if l.heard is .Some(h) { return h.clone() }
+    let kind = std.num.clamp(v[sim.p.REC_SPEED], 0.0, 2.0)
+    look.Heard { deck: 1, copies: 0, kind: kind, near: [] }
+}
+/// The bench as it was when the look was exported.
+fn bench(l: look.Look) -> Vec<f64> {
+    let v = sim.p.defaults()
+    for i in 0..look.keys.KEYS.len() { v[i] = l.bench.get(look.keys.KEYS[i]) ?? v[i] }
+    v[sim.p.SRC] = 1.0
+    v[sim.p.PLAY_SPEED] = 1.0
+    v[sim.p.STD] = if l.pal { 1.0 } else { 0.0 }
+    v
+}
+/// How many samples a second of the file's sound `next` counts on.
+pub fn rate(l: look.Look) -> u64 {
+    let v = bench(l)
+    if direct(v, heard(l, v)) { RATE } else { (RATE.to_f64() * l.rate / 59.94 + 0.5).to_u64() }
+}
+fn direct(v: [f64], h: look.Heard) -> bool { v[sim.p.TV_INPUT] > 0.5 && v[sim.p.VCR_LINK] == 3.0 || h.deck == 0 }
+
+pub fn open(l: look.Look) -> Sound {
+    let v = bench(l)
+    let h = heard(l, v)
+    let straight = direct(v, h)
+    let copies = std.num.min(h.copies, 12)
+    let world = sim.state.open(4096)
+    world.v = v.clone()
+    world.stale = false // the picture's filters are not needed here
+    let kind = h.kind.to_u64()
+    for k in mut world.deck.kinds { k = (1 + kind + (if l.pal { 4u64 } else { 0u64 })).to_u8() }
+    let store = PRE + STEP + POST + copies * sim.mech.BEHIND.to_u64() + 10
+    let ear = sim.audio.open(RATE.to_f64(), if straight { 8 } else { store })
+    let desk = sim.audio.open(RATE.to_f64(), if straight { 8 } else { store })
+    ear.v = v.clone()
+    desk.v = v.clone()
+    let near = Vec.filled<f64>(8, 0.0)
+    if h.near.len() >= 7 { for i in 0..7u64 { near[i] = h.near[i] } } else {
+        let is: [u64; 5] = [0, 1, 4, 3, 5]
+        for i in 0..5u64 {
+            let k = sim.noise.kind(is[i])
+            near[i] = k.volts * sim.noise.level(v, is[i]) * sim.noise.reach(sim.noise.gap(world.things[sim.noise.CABLE2].p, world.things[k.at].p), k.wave)
+        }
+        near[6] = sim.noise.at_set(v, world.things)
+    }
+    Sound {
+        v: move v, near: move near, straight: straight, kind: kind, copies: copies, world: move world, ear: move ear, desk: move desk
+        hz: l.rate, lap: 0.0, piece: 0, pcm: Vec.filled<f32>(PRE_PLACES * 2, 0.0), last: false, wait: 0.0
+        lum: Vec.filled<f32>(sim.audio.LINES, 0.0), beam: 0.0, ab: 1.0, av: 0.0
+    }
+}
+const PRE_PLACES: u64 = 56056 // PRE tracks
+
+/// What the beam does line by line, from the lines of a field: the picture leaks into the sound by way of it.
+pub fn sees(mut s: Sound, t: look.tape.Tape) {
+    if s.world.s.len() == 0 { return }
+    let p = s.world.s[0]
+    let cut = (p.cut / p.vamp).to_f64()
+    let most = std.num.max(std.num.max(p.mr, p.mg), std.num.max(p.mb, 1e-6)).to_f64()
+    let k: [f64; 3] = if p.mask == 3 { [0.0, p.kg.to_f64(), 0.0] } else { [p.kr.to_f64(), p.kg.to_f64(), p.kb.to_f64()] }
+    let gives = Vec.filled<f64>(768, 0.0)
+    for c in 0..3u64 {
+        for i in 0..256u64 {
+            let w = (i.to_f64() / 255.0 - 0.2) / 0.6 * p.contrast.to_f64() * s.ab + p.bright.to_f64() * 0.5 + cut
+            let a = k[c] * std.f64.pow(std.num.max(w, 0.0), 2.4)
+            gives[c * 256 + i] = a / std.f64.pow(1.0 + std.f64.pow(a / most, 3.0), 0.3333)
+        }
+    }
+    let all: f64 = 0.0
+    for i in 0..sim.audio.LINES { s.lum[i] = 0.0 }
+    for row in 0..std.num.min(t.rows, sim.audio.LINES - 18) {
+        let sum: f64 = 0.0
+        for x in 0..48u64 {
+            let o = row * look.tape.STRIDE + x * 16 + 8
+            sum += gives[(t.r[o] & 255).to_u64()] + gives[256 + (t.g[o] & 255).to_u64()] + gives[512 + (t.b[o] & 255).to_u64()]
+        }
+        let ma = sum / 48.0 * 0.83 // the picture's share of a line
+        s.lum[row + 18] = ma.to_f32()
+        all += ma
+    }
+    s.beam = all / sim.audio.LINES.to_f64()
+    // The set's beam limiter turns the contrast down when the mean gets too high.
+    for _i in 0..sim.audio.LINES {
+        s.av += (s.beam - s.av) * 0.004
+        let limit = p.abl.to_f64()
+        let want = if s.av > limit { limit / s.av } else { 1.0 }
+        s.ab += std.num.clamp(want * s.ab - s.ab, -0.2, 0.2) * 0.004 + (1.0 - s.ab) * 0.0004
+        s.ab = std.num.clamp(s.ab, 0.15, 1.0)
+    }
+}
+
+/// Puts the next piece of the tape in: the sound laid down, then copied.
+fn lay(mut s: Sound) {
+    let first = s.copies * sim.mech.BEHIND.to_u64()
+    for i in 0..s.desk.lin.len() { s.desk.lin[i] = 0.0; s.desk.hl[i] = 0.0; s.desk.hr[i] = 0.0 }
+    sim.audio.put(mut s.desk, first.to_f64() + 1e-6, s.pcm)
+    let end = (first + PRE + STEP + POST).to_f64()
+    for i in 0..s.copies { sim.audio.copy(mut s.desk, end - (i * sim.mech.BEHIND.to_u64()).to_f64(), sim.mech.BEHIND) }
+    for i in 0..s.ear.lin.len() { s.ear.lin[i] = s.desk.lin[i]; s.ear.hl[i] = s.desk.hl[i]; s.ear.hr[i] = s.desk.hr[i] }
+}
+/// Gets the sound that belongs on the piece of tape: `read` fills what it is given and says how much there was.
+fn fill(mut s: Sound, mut from: look.media.Reader) fails { look.Problem } {
+    let want = ((PRE + STEP + POST).to_f64() * PER).to_u64() * 2
+    if s.last { for _i in s.pcm.len()..want { s.pcm.push(0.0) } }
+    while s.pcm.len() < want {
+        let n = std.num.min((want - s.pcm.len()) * 4, 262144)
+        let raw = Vec.filled<u8>(n, 0)
+        let got = look.media.take(mut from, mut raw)?
+        for i in 0..got / 4 { s.pcm.push(float(raw, i * 4)) }
+        if got < n {
+            s.last = true
+            for _i in s.pcm.len()..want { s.pcm.push(0.0) }
+        }
+    }
+}
+fn float(b: [u8], i: u64) -> f32 { std.f32.from_bits(b[i].to_u32() | (b[i + 1].to_u32() << 8) | (b[i + 2].to_u32() << 16) | (b[i + 3].to_u32() << 24)) }
+
+/// One field of the bench, and the ear told of it.
+fn field(mut s: Sound) {
+    sim.state.block(mut s.world)
+    sim.tube.step(mut s.world.set, s.v, 1.0 / s.hz)
+    if s.world.deck.x > LAP + 1000.0 { s.world.deck.x -= LAP; s.lap += LAP }
+}
+/// Where the deck is, in fields of the video.
+fn place(s: Sound) -> f64 { s.world.deck.x + s.lap - FROM }
+fn tell(mut s: Sound) {
+    let w = s.world
+    let sc = (w.deck.scan + 3) % 4
+    let q = ((w.deck.scan + 7) % 8) * 8
+    let i = sc * 1024
+    let off = w.scans[q + 1].to_f64()
+    let over = w.scans[q + 2].to_f64()
+    let at = if s.straight { w.deck.x } else { place(s) - 1.0 + PRE.to_f64() - (s.piece * STEP).to_f64() } // where the field began
+    let st: [f64; 18] = [
+        at, w.deck.speed, w.deck.load, w.deck.mode.to_f64(), if s.straight { 9.0 } else { s.kind.to_f64() }, w.set.gauss, w.set.scan, s.beam
+        w.knots[i].to_f64() + off, w.knots[i + 512].to_f64() + off + over * 0.5, w.knots[i + 1020].to_f64() + off + over, w.knots[i + 2].to_f64()
+        w.scans[q + 7].to_f64(), w.s[0].rf_level.to_f64(), w.s[0].rf_noise.to_f64(), w.deck.ten, 1.0, 0.0
+    ]
+    if s.ear.st[sim.audio.KIND] != st[sim.audio.KIND] { sim.audio.told(mut s.ear) }
+    for k in 0..sim.audio.SAYS { s.ear.st[k] = st[k] }
+    for k in 0..sim.audio.LINES { s.ear.lum[k] = s.lum[k] }
+    let phase = w.air.ph[4]
+    let apart = std.f64.abs(s.ear.gsm - phase)
+    if s.ear.near[2] == 0.0 || apart > 40.0 && apart < 4000.0 { s.ear.gsm = phase }
+    for k in 0..7u64 { s.ear.near[k] = s.near[k] }
+    sim.audio.place(mut s.ear, at)
+}
+/// Runs the bench until the deck plays steadily and has come to the video's first field.
+pub fn warm(mut s: Sound, mut from: look.media.Reader) fails { look.Problem } {
+    let one = (RATE.to_f64() / s.hz + 0.5).to_u64() * 2
+    let quiet = Vec.filled<f32>(one, 0.0)
+    let out = Vec.filled<f32>(one, 0.0)
+    if s.straight {
+        for _i in 0..60u64 { field(mut s) }
+        for _i in 0..14u64 { field(mut s); tell(mut s); sim.audio.run(mut s.ear, quiet, mut out) }
+        return
+    }
+    fill(mut s, mut from)?
+    lay(mut s)
+    s.world.deck.mode = 1
+    for _i in 0..200u64 { if s.world.deck.load <= 0.98 { field(mut s) } }
+    // With each head on its own track from the start, the servo has nothing to hunt for.
+    s.world.deck.x = FROM - 60.0 + (s.world.deck.scan % 2).to_f64()
+    for _i in 0..300u64 { if place(s) < -20.0 { field(mut s) } }
+    for _i in 0..60u64 { if place(s) < -0.5 { field(mut s); tell(mut s); sim.audio.run(mut s.ear, quiet, mut out) } }
+}
+/// The sound of the next field, left and right by turns, added to `out`.
+pub fn hz(s: Sound) -> f64 { s.hz }
+pub fn next(mut s: Sound, mut from: look.media.Reader, mut out: Vec<f32>) fails { look.Problem } {
+    field(mut s)
+    if !s.straight && place(s) > ((s.piece + 1) * STEP).to_f64() {
+        s.pcm = s.pcm[STEP_PLACES * 2..s.pcm.len()].to_vec()
+        fill(mut s, mut from)?
+        lay(mut s)
+        s.piece += 1
+        s.ear.pos -= STEP.to_f64()
+    }
+    tell(mut s)
+    s.wait += RATE.to_f64() / s.hz
+    let n = s.wait.to_u64()
+    s.wait -= n.to_f64()
+    let inp = Vec.filled<f32>(n * 2, 0.0)
+    if s.straight {
+        let raw = Vec.filled<u8>(n * 8, 0)
+        let got = look.media.take(mut from, mut raw)?
+        for i in 0..got / 4 { inp[i] = float(raw, i * 4) }
+    }
+    let heard = Vec.filled<f32>(n * 2, 0.0)
+    sim.audio.run(mut s.ear, inp, mut heard)
+    for x in heard { out.push(x) }
+}

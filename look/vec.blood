@@ -1,0 +1,46 @@
+namespace look.vec
+// Arithmetic on eight numbers at a time. Good to five digits, which is finer than a picture's 256 steps.
+
+@inline(always) pub fn all(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
+@inline(always) pub fn fma(a: simd<f32, 8>, b: simd<f32, 8>, c: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.fma(a, b, c) }
+@inline(always) pub fn lerp(a: simd<f32, 8>, b: simd<f32, 8>, t: simd<f32, 8>) -> simd<f32, 8> { fma(b - a, t, a) }
+@inline(always) pub fn min(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.min(a, b) }
+@inline(always) pub fn max(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.max(a, b) }
+@inline(always) pub fn sqrt(a: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.sqrt(a) }
+@inline(always) pub fn load(a: [f32], at: u64) -> simd<f32, 8> { std.simd.f32x8.load_slice(a, at) }
+@inline(always) pub fn store(v: simd<f32, 8>, mut a: [f32], at: u64) { std.simd.f32x8.store_slice(v, mut a, at) }
+/// `v` where `m` holds and nothing elsewhere.
+@inline(always) pub fn only(m: simd<bool, 8>, v: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.select(m, v, all(0.0)) }
+
+@inline(always) pub fn bits(v: simd<f32, 8>) -> simd<i32, 8> { std.simd.i32x8.from_u8_bits(std.simd.f32x8.to_u8_bits(v)) }
+@inline(always) pub fn from_bits(v: simd<i32, 8>) -> simd<f32, 8> { std.simd.f32x8.from_u8_bits(std.simd.i32x8.to_u8_bits(v)) }
+const MAGIC: f32 = 12582912.0 // 1.5 * 2^23: adding it leaves the nearest whole number in the low bits
+/// Whole numbers within four million of zero.
+@inline(always) @overflow(wrap) pub fn to_f(v: simd<i32, 8>) -> simd<f32, 8> { from_bits(v + std.simd.i32x8.splat(0x4B400000)) - all(MAGIC) }
+/// The nearest whole number, for anything within four million of zero.
+@inline(always) @overflow(wrap) pub fn near(v: simd<f32, 8>) -> simd<i32, 8> { bits(v + all(MAGIC)) - std.simd.i32x8.splat(0x4B400000) }
+/// The whole number at or below, give or take a millionth.
+@inline(always) pub fn floor(v: simd<f32, 8>) -> simd<i32, 8> { near(v - all(0.499999)) }
+@inline(always) @overflow(wrap) pub fn log2(x: simd<f32, 8>) -> simd<f32, 8> {
+    let b = bits(x)
+    let e = (b - std.simd.i32x8.splat(0x3F3504F3)) >> std.simd.i32x8.splat(23)
+    let t = from_bits(b - (e << std.simd.i32x8.splat(23))) - all(1.0)
+    let tt = t * t
+    let low = fma(all(-0.721132267), t, all(1.44271342))
+    let mid = fma(all(-0.367483761), t, all(0.479349669))
+    let top = fma(all(-0.206605191), t, all(0.322143073))
+    let p = fma(fma(top, tt, mid), tt, low)
+    fma(p, t, to_f(e))
+}
+@inline(always) @overflow(wrap) pub fn exp2(x: simd<f32, 8>) -> simd<f32, 8> {
+    let v = max(x, all(-126.0))
+    let n = near(v)
+    let f = v - to_f(n)
+    let ff = f * f
+    let low = fma(all(0.693121036), f, all(1.00000015))
+    let top = fma(fma(all(0.00968571116), f, all(0.0559220275)), f, all(0.240218655))
+    let p = fma(top, ff, low)
+    from_bits(bits(p) + (n << std.simd.i32x8.splat(23)))
+}
+/// `x` to the power `g`, for `x` of zero or more.
+@inline(always) pub fn pow(x: simd<f32, 8>, g: simd<f32, 8>) -> simd<f32, 8> { exp2(log2(max(x, all(1e-12))) * g) }

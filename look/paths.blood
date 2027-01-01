@@ -1,0 +1,11 @@
+namespace look.paths
+// Names of files and folders, the way this computer writes them.
+
+pub fn folder(path: str) -> str { std.path.parent_in(std.path.host_flavor(), path) ?? "" }
+pub fn leaf(path: str) -> str { std.path.file_name_in(std.path.host_flavor(), path) ?? path }
+pub fn within(dir: str, name: str) -> str { if dir == "" { name.clone() } else { std.path.join_in(std.path.host_flavor(), dir, name) } }
+/// A name without its ending.
+pub fn bare(name: str) -> str {
+    let n = (std.path.extension_in(std.path.host_flavor(), name) ?? "").len()
+    if n > 0 && name.len() > n + 1 { name[0..name.len() - n - 1].clone() } else { name.clone() }
+}

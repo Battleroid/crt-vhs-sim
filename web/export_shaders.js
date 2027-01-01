@@ -252,7 +252,7 @@ Both take \`field\` = floor(seconds x ${k.field_rate}). \`mask_amount\` sets how
 
 Kept: sharpness, ringing, color smear, reflections, dot crawl, cross color, noise, line jitter, picture shape, convergence, purity, brightness curve, line width, mask and halation.
 
-Not kept: anything that depends on what happened before or on the picture as a whole, such as the picture swelling with brightness, long phosphor trails, sync loss that follows the picture, and sound. A look is a snapshot, so changing settings means exporting again.
+Not kept: anything that depends on what happened before or on the picture as a whole, such as the picture swelling with brightness, long phosphor trails, and sync loss that follows the picture. The shaders make no sound, but look.json keeps how the sound was set, for the crt-look program. A look is a snapshot, so changing settings means exporting again.
 ${notes.length ? `\n## Notes on this one\n\n${notes.map((x) => `- ${x}`).join('\n')}\n` : ''}`;
 
 export const preview = (k, pics) => `<!doctype html><html lang="en"><meta charset="utf-8"><title>Look preview</title>

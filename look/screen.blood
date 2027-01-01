@@ -1,0 +1,453 @@
+namespace look.screen
+// The screen: pick a look and some files, see one as it will be, and render them all.
+
+@derive(Copy, Eq) pub enum Row { Look, Files, Sound, Shape, Size, Go, Quit }
+const ROWS: [Row; 7] = [.Look, .Files, .Sound, .Shape, .Size, .Go, .Quit]
+const SIZES: [u64; 4] = [720, 1080, 1440, 2160]
+pub const SEEN_W: u64 = 320 // the sample the worker draws, before it is made to fit
+pub const SEEN_H: u64 = 240
+
+/// What the screen hears: a press or click, or news from the worker.
+pub enum Msg {
+    Press { row: Row }
+    Pick { at: u64 }
+    Yes, No, Stop, Back
+    Seen { turn: u64, pic: Vec<u8> }
+    Fault { turn: u64, says: str }
+    Begun { at: u64, ns: u64 }
+    Ended { at: u64, says: str }
+    Over
+}
+/// What the worker is told to do.
+pub enum Order {
+    See { turn: u64, look: str, file: str, wish: look.job.Wish }
+    Render { look: str, files: Vec<str>, to: Vec<str>, wish: look.job.Wish }
+}
+@derive(Eq) pub enum Kind { Use, Up, Folder, File }
+pub struct Entry { pub kind: Kind, pub name: str, pub path: str }
+/// A folder being looked through, for a look or for files.
+pub struct Browse { pub for_look: bool, pub dir: str, pub list: Vec<Entry>, pub at: u64 }
+@derive(Eq) pub enum Page { Form, Ask, Work, Done }
+
+pub struct State {
+    pub look: str, pub files: Vec<str>, pub wish: look.job.Wish
+    pub page: Page, pub at: u64, pub browse: Option<Browse>
+    pub turn: u64, pub pic: Vec<u8>, pub fault: str     // the sample, and why there is none
+    pub to: Vec<str>, pub said: Vec<str>, pub now: u64, pub since: u64 // the work: its results, how each ended, which one is on, and since when
+    pub orders: Vec<Order>
+}
+pub fn state() -> State {
+    State { look: "", files: [], wish: look.job.Wish {}, page: .Form, at: 0, browse: .None, turn: 0, pic: [], fault: "", to: [], said: [], now: 0, since: 0, orders: [] }
+}
+
+/// Asks for a new sample.
+fn see(mut s: State) {
+    if s.look == "" { return }
+    s.turn += 1
+    s.fault = ""
+    s.orders.push(Order.See { turn: s.turn, look: s.look.clone(), file: if s.files.len() > 0 { s.files[0].clone() } else { "" }, wish: s.wish })
+}
+fn is_look(path: str) -> bool { path.lower().ends_with(".zip") }
+
+/// What is in a folder that can be picked, folders first.
+fn list(for_look: bool, dir: str, chosen: u64) -> Vec<Entry> needs { std.sys.Fs } {
+    let folders: Vec<Entry> = []
+    let files: Vec<Entry> = []
+    for e in std.sys.Fs.list(dir) ?? [] {
+        if e.name.starts_with(".") { continue }
+        let path = look.paths.within(dir, e.name)
+        let what = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { _ => continue }
+        if what.kind == .Dir {
+            // A folder that holds a look is one.
+            if for_look && (std.sys.Fs.exists(look.paths.within(path, "look.json")) ?? false) { files.push(Entry { kind: .File, name: e.name.clone(), path: path }) } else { folders.push(Entry { kind: .Folder, name: e.name.clone(), path: path }) }
+        } else if (if for_look { is_look(path) } else { look.job.known(path) }) { files.push(Entry { kind: .File, name: e.name.clone(), path: path }) }
+    }
+    folders.sort_by { a, b => a.name.lower().cmp(b.name.lower()) }
+    files.sort_by { a, b => a.name.lower().cmp(b.name.lower()) }
+    let all: Vec<Entry> = []
+    if !for_look && chosen > 0 { all.push(Entry { kind: .Use, name: "Use ${many(chosen, "file")}", path: "" }) }
+    let up = look.paths.folder(dir)
+    if up != "" && up != dir { all.push(Entry { kind: .Up, name: "..", path: up }) } else if std.os.target() == .Windows {
+        for c in b"CDEFGHIJKLMNOPQRSTUVWXYZAB" {
+            let d = "${str.from_utf8([c]) ?? ""}:\\"
+            if d != dir && (std.sys.Fs.exists(d) ?? false) { all.push(Entry { kind: .Folder, name: d.clone(), path: d }) }
+        }
+    }
+    for f in move folders { all.push(f) }
+    for f in move files { all.push(f) }
+    all
+}
+fn many(n: u64, what: str) -> str { if n == 1 { "1 $what" } else { "$n ${what}s" } }
+fn browse(mut s: State, for_look: bool, dir: str, from: str) needs { std.sys.Fs } {
+    let l = list(for_look, dir, s.files.len())
+    let at: u64 = 0
+    for i in 0..l.len() { if l[i].path == from { at = i } }
+    s.browse = .Some(Browse { for_look: for_look, dir: dir.clone(), list: move l, at: at })
+}
+/// Opens the list where the person was last, or where the program was started.
+fn open(mut s: State, for_look: bool) needs { std.sys.Fs } {
+    let from = if for_look { s.look.clone() } else if s.files.len() > 0 { s.files[s.files.len() - 1].clone() } else { "" }
+    let dir = if from != "" { look.paths.folder(from) } else { "" }
+    browse(mut s, for_look, std.sys.Fs.resolve(if dir == "" { "." } else { dir }) ?? ".", from)
+}
+
+/// Takes in what a person does or the worker tells.
+pub fn hear(mut s: State, msg: Msg) -> tui.Action needs { std.sys.Fs } {
+    match msg {
+        .Press { row } => {
+            for i in 0..ROWS.len() { if ROWS[i] == row { s.at = i } }
+            match row {
+                .Look => open(mut s, true),
+                .Files => open(mut s, false),
+                .Sound => s.wish.tape = !s.wish.tape,
+                .Shape => { s.wish.fill = !s.wish.fill; see(mut s) },
+                .Size => {
+                    let n: u64 = 0
+                    for i in 0..SIZES.len() { if SIZES[i] == s.wish.high { n = (i + 1) % SIZES.len() } }
+                    s.wish.high = SIZES[n]
+                },
+                .Go => return go(mut s),
+                .Quit => return .Quit,
+            }
+        },
+        .Pick { at } => return pick(mut s, at),
+        .Yes => begin(mut s),
+        .No | .Back => { s.page = .Form; s.at = 5 },
+        .Stop => return .Redraw,
+        .Seen { turn, pic } => if turn == s.turn { s.pic = pic.clone(); s.fault = "" },
+        .Fault { turn, says } => if turn == s.turn { s.pic = []; s.fault = says.clone() },
+        .Begun { at, ns } => { s.now = at; s.since = ns },
+        .Ended { at, says } => s.said[at] = says.clone(),
+        .Over => s.page = .Done,
+    }
+    .Redraw
+}
+fn go(mut s: State) -> tui.Action needs { std.sys.Fs } {
+    if s.look == "" { open(mut s, true); return .Redraw }
+    if s.files.len() == 0 { open(mut s, false); return .Redraw }
+    s.to = []
+    let there: u64 = 0
+    for f in s.files {
+        let t = look.job.named(f, "")
+        // Two files of one name get results of their own.
+        let n: u64 = 2
+        while s.to.contains(t) { t = look.job.named(f, "").replace("-crt.", "-crt-$n."); n += 1 }
+        if std.sys.Fs.exists(t) ?? false { there += 1 }
+        s.to.push(t)
+    }
+    if there > 0 { s.page = .Ask; s.at = 0 } else { begin(mut s) }
+    .Redraw
+}
+fn begin(mut s: State) {
+    s.page = .Work
+    s.said = ["" for _f in s.files]
+    s.now = 0
+    let w = s.wish
+    w.over = true
+    s.orders.push(Order.Render { look: s.look.clone(), files: s.files.clone(), to: s.to.clone(), wish: w })
+}
+fn pick(mut s: State, at: u64) -> tui.Action needs { std.sys.Fs } {
+    let b = s.browse.clone() ?? return .None
+    if at >= b.list.len() { return .None }
+    let e = b.list[at]
+    match e.kind {
+        .Use => { s.browse = .None; s.at = 5; see(mut s) },
+        .Up => browse(mut s, b.for_look, e.path, b.dir),
+        .Folder => browse(mut s, b.for_look, e.path, ""),
+        .File => if b.for_look { s.look = e.path.clone(); s.browse = .None; s.at = 1; see(mut s) } else {
+            toggle(mut s, e.path)
+            browse(mut s, false, b.dir, e.path)
+        },
+    }
+    .Redraw
+}
+fn toggle(mut s: State, path: str) {
+    let left: Vec<str> = []
+    for f in s.files { if f != path { left.push(f.clone()) } }
+    if left.len() == s.files.len() { left.push(path.clone()) }
+    s.files = left
+}
+/// Files dropped on the window arrive as pasted paths.
+pub fn dropped(mut s: State, text: str) -> tui.Action needs { std.sys.Fs } {
+    if s.page != .Form { return .None }
+    let found = false
+    for line in paths(text) {
+        if !(std.sys.Fs.exists(line) ?? false) { continue }
+        found = true
+        if look.job.known(line) { if !s.files.contains(line) { s.files.push(line.clone()) } } else { s.look = line.clone() }
+    }
+    if !found { return .None }
+    s.browse = .None
+    see(mut s)
+    .Redraw
+}
+/// Takes a paste apart: one path, or several with spaces or line ends between them, in quotes or with backslashes before spaces.
+pub fn paths(text: str) -> Vec<str> {
+    let all: Vec<str> = []
+    let b: [u8] = text
+    let now: Vec<u8> = []
+    let quote: u8 = 0
+    let windows = std.os.target() == .Windows
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if quote != 0 && c == quote { quote = 0 } else if quote == 0 && (c == '"' || c == '\'') { quote = c } else if quote == 0 && (c == ' ' || c == '\n' || c == '\r') {
+            if now.len() > 0 { all.push(str.from_utf8(now) ?? ""); now.clear() }
+        } else if c == '\\' && !windows && quote == 0 && i + 1 < b.len() { i += 1; now.push(b[i]) } else { now.push(c) }
+        i += 1
+    }
+    if now.len() > 0 { all.push(str.from_utf8(now) ?? "") }
+    // A name with plain spaces in it is not in quotes everywhere.
+    all.push(text.trim().clone())
+    all
+}
+
+/// A key. Everything on the screen can be reached with the arrows, Enter and Esc.
+pub fn key(mut s: State, code: u32) -> tui.Action needs { std.sys.Fs } {
+    let enter = code == terminal.KEY_ENTER || code == 32
+    if s.browse is .Some(seen) {
+        let b = seen.clone()
+        let n = b.list.len()
+        if code == terminal.KEY_ESCAPE { s.browse = .None; if !b.for_look { see(mut s) }; return .Redraw }
+        if enter { return pick(mut s, b.at) }
+        if code == terminal.KEY_BACKSPACE || code == terminal.KEY_LEFT { for i in 0..n { if b.list[i].kind == .Up { return pick(mut s, i) } }; return .None }
+        b.at = moved(code, b.at, n)
+        s.browse = .Some(b)
+        return .Redraw
+    }
+    match s.page {
+        .Form => {
+            if code == 'q' || code == terminal.KEY_ESCAPE { return .Quit }
+            if enter || code == terminal.KEY_LEFT || code == terminal.KEY_RIGHT {
+                let r = ROWS[s.at]
+                if !enter && r != .Sound && r != .Shape && r != .Size { return .None }
+                return hear(mut s, Msg.Press { row: r })
+            }
+            s.at = moved(code, s.at, ROWS.len())
+            .Redraw
+        },
+        .Ask => {
+            if code == terminal.KEY_ESCAPE { return hear(mut s, .No) }
+            if enter { return hear(mut s, if s.at == 0 { .Yes } else { .No }) }
+            s.at = moved(code, s.at, 2)
+            .Redraw
+        },
+        .Work => .None,
+        .Done => if code == 'q' { .Quit } else if enter || code == terminal.KEY_ESCAPE { hear(mut s, .Back) } else { .None },
+    }
+}
+fn moved(code: u32, at: u64, n: u64) -> u64 {
+    if n == 0 { return 0 }
+    if code == terminal.KEY_UP { return if at == 0 { n - 1 } else { at - 1 } }
+    if code == terminal.KEY_DOWN || code == terminal.KEY_TAB { return if at + 1 == n { 0 } else { at + 1 } }
+    if code == terminal.KEY_PAGE_UP { return if at > 10 { at - 10 } else { 0 } }
+    if code == terminal.KEY_PAGE_DOWN { return std.num.min(at + 10, n - 1) }
+    if code == terminal.KEY_HOME { return 0 }
+    if code == terminal.KEY_END { return n - 1 }
+    at
+}
+
+const LEFT: u16 = 38
+/// Draws it all. `done` of `all` pictures of the file at work are finished.
+pub fn draw(s: State, mut v: tui.View<Msg>, done: u64, all: u64) {
+    let wide = v.width()
+    let high = v.height()
+    v.col(tui.Box { width: .Fill, height: .Fill, padding: tui.Insets.xy(2, 1), gap: 1 }) { mut v =>
+        v.text("crt-look", .{ foreground: v.theme().accent.foreground, bold: true })
+        v.row(tui.Box { width: .Fill, height: .Fill, gap: 2, align: .Start }) { mut v =>
+            v.col(tui.Box { width: if wide > 72 { .Fixed(LEFT) } else { .Fill } }) { mut v =>
+                if s.browse is .Some(b) { folder(s, b, mut v, std.num.max(high, 9).to_u64() - 6) } else {
+                    match s.page {
+                        .Form => form(s, mut v),
+                        .Ask => {
+                            v.text(if s.to.len() == 1 { "${look.paths.leaf(s.to[0])} is there already." } else { "Some of the results are there already." }, .{ width: .Fill, wrap: true })
+                            v.text("")
+                            line(mut v, s.at == 0, "Replace", "", .Yes)
+                            line(mut v, s.at == 1, "Cancel", "", .No)
+                        },
+                        .Work | .Done => work(s, mut v, done, all),
+                    }
+                }
+            }
+            if wide > 72 { sample(s, mut v, wide.to_u64() - LEFT.to_u64() - 6, std.num.max(high, 8).to_u64() - 5) }
+        }
+    }
+}
+/// A row that can be picked: a name, and how it is set.
+fn line(mut v: tui.View<Msg>, on: bool, name: str, value: str, move msg: Msg) {
+    let t = v.theme()
+    v.row(tui.Box { width: .Fill, height: .Fixed(1), padding: tui.Insets.x(1), background: if on { t.selected } else { ui.tokens.PackedColor.default() } }) { mut v =>
+        if value == "" { v.text(name, .{ width: .Fill, bold: on }) } else {
+            v.text(name, .{ width: .Fixed(9), foreground: t.quiet.foreground })
+            v.text(value, .{ width: .Fill, bold: on })
+        }
+    }
+    v.on_click(move msg)
+}
+fn form(s: State, mut v: tui.View<Msg>) {
+    let files = if s.files.len() == 0 { "Choose" } else if s.files.len() == 1 { look.paths.leaf(s.files[0]) } else { "${look.paths.leaf(s.files[0])} and ${s.files.len() - 1} more" }
+    let size = "${look.job.wide(s.wish.high)} x ${s.wish.high}"
+    for i in 0..ROWS.len() {
+        let on = s.at == i
+        let r = ROWS[i]
+        if r == .Go { v.text("") }
+        match r {
+            .Look => line(mut v, on, "Look", if s.look == "" { "Choose" } else { look.paths.leaf(s.look) }, Msg.Press { row: r }),
+            .Files => line(mut v, on, "Files", files, Msg.Press { row: r }),
+            .Sound => line(mut v, on, "Sound", if s.wish.tape { "Processed" } else { "Original" }, Msg.Press { row: r }),
+            .Shape => line(mut v, on, "Picture", if s.wish.fill { "Cropped to fill" } else { "Whole, with bars" }, Msg.Press { row: r }),
+            .Size => line(mut v, on, "Size", size, Msg.Press { row: r }),
+            .Go => line(mut v, on, "Render", "", Msg.Press { row: r }),
+            .Quit => line(mut v, on, "Quit", "", Msg.Press { row: r }),
+        }
+    }
+}
+fn folder(s: State, b: Browse, mut v: tui.View<Msg>, rows: u64) {
+    let t = v.theme()
+    v.text(b.dir, .{ width: .Fill, cut: .Left, foreground: t.quiet.foreground })
+    let n = b.list.len()
+    let files: u64 = 0
+    for e in b.list { if e.kind == .File { files += 1 } }
+    if files == 0 { v.text(if b.for_look { "No looks here" } else { "No videos or pictures here" }, .{ foreground: t.quiet.foreground }) }
+    let top = if b.at > rows / 2 { std.num.min(b.at - rows / 2, if n > rows { n - rows } else { 0 }) } else { 0 }
+    for i in top..std.num.min(top + rows, n) {
+        let e = b.list[i]
+        let name = match e.kind { .Folder => if e.name.ends_with("\\") { e.name.clone() } else { "${e.name}/" }, .File => if !b.for_look && s.files.contains(e.path) { "✓ ${e.name}" } else if b.for_look { e.name.clone() } else { "  ${e.name}" }, _ => e.name.clone() }
+        v.indexed(i) { mut v => line(mut v, b.at == i, name, "", Msg.Pick { at: i }) }
+    }
+}
+fn work(s: State, mut v: tui.View<Msg>, done: u64, all: u64) {
+    let t = v.theme()
+    for i in 0..s.files.len() {
+        if s.page == .Work && i == s.now {
+            v.text(look.paths.leaf(s.files[i]), .{ width: .Fill, bold: true })
+            v.progress(.{ permille: (done * 1000 / std.num.max(all, 1)).to_u16(), foreground: t.accent.foreground, track_color: t.raised })
+            v.text(if all > 1 { look.cli.far(done, all, v.now() - std.num.min(s.since, v.now())) } else { "" }, .{ foreground: t.quiet.foreground })
+        } else if s.said[i] == "done" { v.text("✓ ${look.paths.leaf(s.to[i])}", .{ width: .Fill, foreground: t.ok.foreground }) } else if s.said[i] != "" {
+            v.text(s.said[i], .{ width: .Fill, wrap: true, foreground: t.danger.foreground })
+        } else { v.text(look.paths.leaf(s.files[i]), .{ width: .Fill, foreground: t.quiet.foreground }) }
+    }
+    v.text("")
+    if s.page == .Work { line(mut v, true, "Stop", "", .Stop) } else { line(mut v, true, "Back", "", .Back) }
+}
+
+/// The sample, two dots to a character: the upper half of a block in one color on a ground of the other.
+fn sample(s: State, mut v: tui.View<Msg>, cols: u64, rows: u64) {
+    if s.fault != "" { v.text(s.fault, .{ width: .Fill, wrap: true, foreground: v.theme().danger.foreground }); return }
+    if s.pic.len() == 0 { return }
+    let w = std.num.min(cols, rows * 8 / 3)
+    let h = w * 3 / 8
+    if w < 16 { return }
+    v.col(tui.Box { width: .Fixed(w.to_u16()), height: .Fixed(h.to_u16()) }) { mut v =>
+        for y in 0..h {
+            v.rich(.{ width: .Fixed(w.to_u16()) }) { mut v =>
+                for x in 0..w {
+                    let a = mean(s.pic, x, y * 2, w, h * 2)
+                    let b = mean(s.pic, x, y * 2 + 1, w, h * 2)
+                    v.span("▀", tui.Style { foreground: a, background: b })
+                }
+            }
+        }
+    }
+}
+/// The color of dot `x`, `y` when the sample is made `w` by `h`.
+fn mean(p: [u8], x: u64, y: u64, w: u64, h: u64) -> ui.tokens.PackedColor {
+    let x0 = x * SEEN_W / w
+    let x1 = std.num.max((x + 1) * SEEN_W / w, x0 + 1)
+    let y0 = y * SEEN_H / h
+    let y1 = std.num.max((y + 1) * SEEN_H / h, y0 + 1)
+    let sum: [u64; 3] = [0, 0, 0]
+    for j in y0..y1 { for i in x0..x1 { for c in 0..3u64 { sum[c] += p[(j * SEEN_W + i) * 3 + c].to_u64() } } }
+    let n = (x1 - x0) * (y1 - y0)
+    ui.tokens.PackedColor.rgb((sum[0] / n).to_u8(), (sum[1] / n).to_u8(), (sum[2] / n).to_u8())
+}
+
+/// Does what it is told, one order after the other, beside the screen.
+fn worker(t: look.media.Tools, k: look.job.Link, quit: std.sync.Atomic<bool>, orders: std.sync.Channel<Order>, inbox: std.sync.Channel<Msg>, wake: terminal.Waker) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, terminal.TermWakeSys } {
+    loop {
+        let o = orders.recv() catch { _ => break }
+        if quit.load(.Relaxed) { break }
+        match o {
+            .See { turn, look: from, file, wish } => {
+                let m = try { Msg.Seen { turn: turn, pic: look.job.peek(look.open(from)?, t, file, wish, 0.3, SEEN_W, SEEN_H)? } } catch { e => Msg.Fault { turn: turn, says: e.says.clone() } }
+                let _ = inbox.send(move m)
+            },
+            .Render { look: from, files, to, wish } => {
+                let l = look.open(from) catch { e => { let _ = inbox.send(Msg.Ended { at: 0, says: e.says.clone() }); let _ = inbox.send(Msg.Over); let _ = wake.wake(); continue } }
+                k.stop.store(false, .Relaxed)
+                for i in 0..files.len() {
+                    let _ = inbox.send(Msg.Begun { at: i, ns: std.perf.now_ns() })
+                    let _ = wake.wake()
+                    let says = if k.stop.load(.Relaxed) { "${look.paths.leaf(files[i])} was stopped" } else {
+                        try { if look.job.run(l, t, files[i], to[i], wish, k)? { "done" } else { "${look.paths.leaf(files[i])} was stopped" } } catch { e => e.says.clone() }
+                    }
+                    let _ = inbox.send(Msg.Ended { at: i, says: says })
+                }
+                let _ = inbox.send(Msg.Over)
+            },
+        }
+        let _ = wake.wake()
+    }
+}
+
+/// Opens the screen, with what the command line named already picked. Gives the exit code.
+pub fn show(paths: [str]) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Signals, std.tasks.Tasks, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+    // A window that is closed, or a program told to end, still has to clean up after the work.
+    let told = std.sys.Signals.open([.Term, .Hup]) catch { _ => return 1 }
+    defer std.sys.Signals.close(move told) ?? ()
+    let t = look.media.tools()
+    let s = state()
+    for p in paths { if look.job.known(p) { s.files.push(p.clone()) } else { s.look = p.clone() } }
+    see(mut s)
+    let config = tui.RunConfig { title: "crt-look", tick_ms: 250 }
+    let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
+    let wake = terminal.WakeChannel.open()
+    defer terminal.WakeChannel.close(move wake)
+    let inbox = std.sync.Channel.new<Msg>(0)
+    defer std.sync.Channel.release(move inbox)
+    let orders = std.sync.Channel.new<Order>(0)
+    defer std.sync.Channel.release(move orders)
+    let k = look.job.link()
+    let quit = std.sync.Atomic.new(false)
+    let w = wake.waker()
+    let code = scope {
+        let job = fork { worker(t, k, quit, orders, inbox, w) }
+        pass(mut s, orders)
+        let code = tui.run(
+            mut rt, mut s, config, wake, inbox,
+            { mut s, mut v =>
+                if (std.sys.Signals.try_recv(told) ?? .None) is .Some(_) { let _ = inbox.try_send(Msg.Press { row: .Quit }) }
+                draw(s, mut v, k.done.load(.Relaxed), k.all.load(.Relaxed))
+            },
+            { mut s, move m =>
+                if m is .Stop { k.stop.store(true, .Relaxed) }
+                let a = hear(mut s, m)
+                pass(mut s, orders)
+                a
+            },
+            { mut s, ev, rx =>
+                let a = match ev {
+                    .Key { code, mods, kind, key: _, us_key: _ } => if kind == terminal.KEY_RELEASE { .None } else if mods & terminal.MOD_CTRL != 0 && code == 'c' { .Quit } else {
+                        if s.page == .Work && (code == terminal.KEY_ENTER || code == 32 || code == terminal.KEY_ESCAPE) { k.stop.store(true, .Relaxed) }
+                        key(mut s, code)
+                    },
+                    .Paste { span } => dropped(mut s, str.from_utf8(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()].to_vec()) ?? ""),
+                    _ => tui.Action.None,
+                }
+                pass(mut s, orders)
+                a
+            },
+        )
+        quit.store(true, .Relaxed)
+        k.stop.store(true, .Relaxed)
+        std.sync.Channel.close(orders)
+        std.tasks.Task.join_ok(move job)
+        code
+    }
+    if code == 0 { 0 } else { 1 }
+}
+/// Hands the worker what it has to do.
+fn pass(mut s: State, orders: std.sync.Channel<Order>) {
+    for o in s.orders { let _ = orders.send(o.clone()) }
+    s.orders.clear()
+}

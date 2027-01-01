@@ -1,0 +1,133 @@
+namespace look
+// The picture against what the looks' own WebGPU shaders draw, and the parts that decide names, sizes and times.
+
+/// A test card of slopes, squares and color bars, 960 by 720.
+fn card() -> Vec<u8> {
+    let b = Vec.filled<u8>(960 * 720 * 3, 0)
+    let of: [u64; 8] = [7, 6, 3, 2, 5, 4, 1, 0]
+    for y in 0..720u64 {
+        for x in 0..960u64 {
+            let o = (y * 960 + x) * 3
+            if y < 480 {
+                b[o] = (x * 255 / 959).to_u8()
+                b[o + 1] = (y * 255 / 719).to_u8()
+                if (x / 60 + y / 60) % 2 == 1 { b[o + 2] = 200 }
+            } else { for c in 0..3u64 { if (of[x / 120] >> (2 - c)) & 1 == 1 { b[o + c] = 191 } } }
+        }
+    }
+    b
+}
+/// Draws the card at 1440 by 1080 in field 7 and gives the mean and the largest step away from the shaders' picture of its middle.
+fn apart(name: str) -> (f64, u64) needs { std.sys.Fs, std.tasks.Tasks } fails { Problem, std.sys.IoError, image.Error } {
+    let l = open("examples/looks/$name")?
+    let t = look.tape.blank(l.rows)
+    look.tape.run(l, card(), 7.0, mut t)
+    let s = look.tube.open(l, 1440, 1080, look.job.MASK)
+    let out = Vec.filled<u8>(look.tube.size(s, .Rgb), 0)
+    look.tube.draw(l, s, t, .Rgb, mut out)
+    let want = image.decode(std.sys.Fs.read("look/expected/$name.png")?, image.Caps.default())?
+    let sum: u64 = 0
+    let most: u64 = 0
+    for y in 0..90u64 {
+        for x in 0..120u64 {
+            for c in 0..3u64 {
+                let a = out[((680 + y) * 1440 + 660 + x) * 3 + c].to_u64()
+                let b = want.pixels[(y * 120 + x) * 4 + c].to_u64()
+                let d = if a > b { a - b } else { b - a }
+                sum += d
+                most = std.num.max(most, d)
+            }
+        }
+    }
+    (sum.to_f64() / 32400.0, most)
+}
+test "a rented tape's picture is the one its shaders draw" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (mean, most) = apart("rental-tape")?
+        assert mean < 0.6
+        assert most < 12
+    }
+}
+test "a far station's picture is the one its shaders draw" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (mean, most) = apart("far-station")?
+        assert mean < 1.5
+        assert most < 30
+    }
+}
+
+test "a saved setup is told from an exported look" {
+    provide { std.sys.Host } {
+        let says = try { let _ = open("web/params.json")?; "" } catch { e => e.says.clone() }
+        assert says.contains("is not a look")
+        let none = try { let _ = open("no/such/look.zip")?; "" } catch { e => e.says.clone() }
+        assert none == "There is no look at no/such/look.zip."
+    }
+}
+
+test "results are named after their files" {
+    assert look.job.named("clips/day one.mov", "") == look.paths.within("clips", "day one-crt.mp4")
+    assert look.job.named("a.b.JPG", "out") == look.paths.within("out", "a.b-crt.png")
+    assert look.job.still("X.Jpeg") && !look.job.still("x.mp4") && look.job.known("x.MKV") && !look.job.known("x.txt")
+}
+test "a picture keeps its shape in the TV's frame" {
+    assert look.media.placed(1920, 1080, false) == (960, 540)
+    assert look.media.placed(1080, 1920, false) == (405, 720)
+    assert look.media.placed(1920, 1080, true) == (1280, 720)
+    assert look.media.placed(640, 480, false) == (960, 720)
+}
+test "slow videos keep to one kind of field and fast ones take turns" {
+    for n in 0..50u64 { assert look.job.field_of(n, 30.0, 59.94) == (n * 2).to_f64() && look.job.field_of(n, 24.0, 59.94) == (n * 2).to_f64() }
+    assert look.job.field_of(3, 60.0, 59.94) == 3.0 && look.job.field_of(3, 50.0, 50.0) == 3.0
+    assert look.job.field_of(120, 120.0, 60.0) == 60.0
+}
+test "the command line is read, and what makes no sense is refused" {
+    let a = look.cli.asked(["look.zip", "--fill", "a.mp4", "-o", "out", "--keep-sound", "--height", "720", "--", "-b.mp4"])?
+    assert a.paths == ["look.zip", "a.mp4", "-b.mp4"]
+    assert a.out == "out" && a.wish.fill && !a.wish.tape && a.wish.high == 720 && !a.wish.over
+    assert try { let _ = look.cli.asked(["--heigth", "7"])?; false } catch { _ => true }
+    assert try { let _ = look.cli.asked(["--height", "7"])?; false } catch { _ => true }
+}
+test "time left is told in minutes and seconds" {
+    assert look.cli.far(50, 100, 10000000000) == "50%  0:10 left"
+    assert look.cli.clock(3725) == "1:02:05"
+}
+test "dropped files are told apart" {
+    assert look.screen.paths("'/a b/c.mp4' /d.mov").contains("/a b/c.mp4") && look.screen.paths("'/a b/c.mp4' /d.mov").contains("/d.mov")
+    if std.os.target() != .Windows { assert look.screen.paths("/a\\ b/c.mp4").contains("/a b/c.mp4") }
+    assert look.screen.paths("/a b/c.mp4\n").contains("/a b/c.mp4")
+}
+test "a turned photo is known by what its camera wrote" {
+    let d: [u8] = [255, 216, 255, 225, 0, 34, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 255, 218]
+    assert look.still.orientation(d) == 6
+    assert look.still.orientation([255, 216, 255, 218, 0, 2]) == 1
+}
+
+test "the screen picks, sets and asks before it replaces" {
+    provide { std.sys.Host } {
+        let s = look.screen.state()
+        let app = tui.TestApp.new<look.screen.Msg>(100, 30)
+        app.draw { mut v => look.screen.draw(s, mut v, 0, 0) }
+        assert app.contains("Look     Choose") && app.contains("Processed") && app.contains("1440 x 1080")
+        s.look = "examples/looks/new-tape"
+        s.files = ["docs/images/export.jpg"]
+        let _ = look.screen.key(mut s, terminal.KEY_DOWN)
+        let _ = look.screen.key(mut s, terminal.KEY_DOWN)
+        let _ = look.screen.key(mut s, 32)
+        assert !s.wish.tape
+        app.draw { mut v => look.screen.draw(s, mut v, 0, 0) }
+        assert app.contains("new-tape") && app.contains("export.jpg") && app.contains("Original")
+        // Something is there already where the result would go.
+        s.files = ["look/expected/rental-tape.png"]
+        s.to = []
+        let _ = look.screen.hear(mut s, .Press { row: .Go })
+        assert s.page == .Work && s.orders.len() == 1
+        s.now = 0
+        app.draw { mut v => look.screen.draw(s, mut v, 50, 200) }
+        assert app.contains("25%") && app.contains("Stop")
+        let _ = look.screen.hear(mut s, .Ended { at: 0, says: "done" })
+        let _ = look.screen.hear(mut s, .Over)
+        app.draw { mut v => look.screen.draw(s, mut v, 0, 0) }
+        assert app.contains("✓ rental-tape-crt.png") && app.contains("Back")
+    }
+}

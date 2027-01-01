@@ -32,11 +32,11 @@ pub struct Fm { ph: f64, z_re: f64, z_im: f64, lp1: f64, lp2: f64, de: f64, env:
 fn fm(seed: u64) -> Fm { Fm { ph: 0.0, z_re: 1.0, z_im: 0.0, lp1: 0.0, lp2: 0.0, de: 0.0, env: 0.001, cenv: 0.001, rng: seed } }
 pub struct Ear {
     pub sr: f64, pub v: Vec<f64>, pub st: Vec<f64>, pub lum: Vec<f32>, pub near: Vec<f64>
-    lin: Vec<f32>, hl: Vec<f32>, hr: Vec<f32>, fir: Vec<f32>, hist: Vec<f32>, at: u64
+    pub lin: Vec<f32>, pub hl: Vec<f32>, pub hr: Vec<f32>, fir: Vec<f32>, hist: Vec<f32>, at: u64
     pub pos: f64, pub err: f64, wpos: f64, sp: f64, rng: u64, stale: bool, loss: f64
     l: Fm, r: Fm, air: Fm
     field: f64, head: u64, jump: f64, dc: f64, rec_lp: f64
-    whine: f64, hum: f64, drum: f64, cap: f64, drill: f64, gsm: f64, burst: f64, dim: f64, vu: [f64; 2]
+    whine: f64, hum: f64, drum: f64, cap: f64, drill: f64, pub gsm: f64, burst: f64, dim: f64, vu: [f64; 2]
     n1: f64, n2: f64, n3: f64, click: f64, click_ph: f64, click_hz: f64, was_mode: f64, was_scan: f64, was_load: f64, was_power: f64, moving: f64
     hp1: f64, hp2: f64, lo1: f64, lo2: f64, lvl: f64, clock: f64
 }
