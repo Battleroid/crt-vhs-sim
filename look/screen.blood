@@ -40,8 +40,6 @@ pub fn state() -> State {
     State { look: "", files: [], wish: look.job.Wish {}, page: .Form, at: 0, browse: .None, turn: 0, pic: [], fault: "", to: [], said: [], now: 0, since: 0, orders: [] }
 }
 
-/// The last part of a path, which for a look's own look.json is its folder.
-fn leaf(path: str) -> str { std.path.file_name(path) ?? path }
 /// Asks for a new sample.
 fn see(mut s: State) {
     if s.look == "" { return }
@@ -57,18 +55,18 @@ fn list(for_look: bool, dir: str, chosen: u64) -> Vec<Entry> needs { std.sys.Fs 
     let files: Vec<Entry> = []
     for e in std.sys.Fs.list(dir) ?? [] {
         if e.name.starts_with(".") { continue }
-        let path = std.path.join(dir, e.name)
+        let path = look.paths.within(dir, e.name)
         let what = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { _ => continue }
         if what.kind == .Dir {
             // A folder that holds a look is one.
-            if for_look && (std.sys.Fs.exists(std.path.join(path, "look.json")) ?? false) { files.push(Entry { kind: .File, name: e.name.clone(), path: path }) } else { folders.push(Entry { kind: .Folder, name: e.name.clone(), path: path }) }
+            if for_look && (std.sys.Fs.exists(look.paths.within(path, "look.json")) ?? false) { files.push(Entry { kind: .File, name: e.name.clone(), path: path }) } else { folders.push(Entry { kind: .Folder, name: e.name.clone(), path: path }) }
         } else if (if for_look { is_look(path) } else { look.job.known(path) }) { files.push(Entry { kind: .File, name: e.name.clone(), path: path }) }
     }
     folders.sort_by { a, b => a.name.lower().cmp(b.name.lower()) }
     files.sort_by { a, b => a.name.lower().cmp(b.name.lower()) }
     let all: Vec<Entry> = []
     if !for_look && chosen > 0 { all.push(Entry { kind: .Use, name: "Use ${many(chosen, "file")}", path: "" }) }
-    let up = std.path.parent(dir) ?? ""
+    let up = look.paths.folder(dir)
     if up != "" && up != dir { all.push(Entry { kind: .Up, name: "..", path: up }) } else if std.os.target() == .Windows {
         for c in b"CDEFGHIJKLMNOPQRSTUVWXYZAB" {
             let d = "${str.from_utf8([c]) ?? ""}:\\"
@@ -89,7 +87,7 @@ fn browse(mut s: State, for_look: bool, dir: str, from: str) needs { std.sys.Fs 
 /// Opens the list where the person was last, or where the program was started.
 fn open(mut s: State, for_look: bool) needs { std.sys.Fs } {
     let from = if for_look { s.look.clone() } else if s.files.len() > 0 { s.files[s.files.len() - 1].clone() } else { "" }
-    let dir = if from != "" { std.path.parent(from) ?? "" } else { "" }
+    let dir = if from != "" { look.paths.folder(from) } else { "" }
     browse(mut s, for_look, std.sys.Fs.resolve(if dir == "" { "." } else { dir }) ?? ".", from)
 }
 
@@ -235,7 +233,7 @@ pub fn key(mut s: State, code: u32) -> tui.Action needs { std.sys.Fs } {
             .Redraw
         },
         .Work => .None,
-        .Done => if enter || code == terminal.KEY_ESCAPE { hear(mut s, .Back) } else { .None },
+        .Done => if code == 'q' { .Quit } else if enter || code == terminal.KEY_ESCAPE { hear(mut s, .Back) } else { .None },
     }
 }
 fn moved(code: u32, at: u64, n: u64) -> u64 {
@@ -262,7 +260,7 @@ pub fn draw(s: State, mut v: tui.View<Msg>, done: u64, all: u64) {
                     match s.page {
                         .Form => form(s, mut v),
                         .Ask => {
-                            v.text(if s.to.len() == 1 { "${leaf(s.to[0])} is there already." } else { "Some of the results are there already." }, .{ width: .Fill, wrap: true })
+                            v.text(if s.to.len() == 1 { "${look.paths.leaf(s.to[0])} is there already." } else { "Some of the results are there already." }, .{ width: .Fill, wrap: true })
                             v.text("")
                             line(mut v, s.at == 0, "Replace", "", .Yes)
                             line(mut v, s.at == 1, "Cancel", "", .No)
@@ -287,14 +285,14 @@ fn line(mut v: tui.View<Msg>, on: bool, name: str, value: str, move msg: Msg) {
     v.on_click(move msg)
 }
 fn form(s: State, mut v: tui.View<Msg>) {
-    let files = if s.files.len() == 0 { "Choose" } else if s.files.len() == 1 { leaf(s.files[0]) } else { "${leaf(s.files[0])} and ${s.files.len() - 1} more" }
+    let files = if s.files.len() == 0 { "Choose" } else if s.files.len() == 1 { look.paths.leaf(s.files[0]) } else { "${look.paths.leaf(s.files[0])} and ${s.files.len() - 1} more" }
     let size = "${look.job.wide(s.wish.high)} x ${s.wish.high}"
     for i in 0..ROWS.len() {
         let on = s.at == i
         let r = ROWS[i]
         if r == .Go { v.text("") }
         match r {
-            .Look => line(mut v, on, "Look", if s.look == "" { "Choose" } else { leaf(s.look) }, Msg.Press { row: r }),
+            .Look => line(mut v, on, "Look", if s.look == "" { "Choose" } else { look.paths.leaf(s.look) }, Msg.Press { row: r }),
             .Files => line(mut v, on, "Files", files, Msg.Press { row: r }),
             .Sound => line(mut v, on, "Sound", if s.wish.tape { "Processed" } else { "Original" }, Msg.Press { row: r }),
             .Shape => line(mut v, on, "Picture", if s.wish.fill { "Cropped to fill" } else { "Whole, with bars" }, Msg.Press { row: r }),
@@ -314,7 +312,7 @@ fn folder(s: State, b: Browse, mut v: tui.View<Msg>, rows: u64) {
     let top = if b.at > rows / 2 { std.num.min(b.at - rows / 2, if n > rows { n - rows } else { 0 }) } else { 0 }
     for i in top..std.num.min(top + rows, n) {
         let e = b.list[i]
-        let name = match e.kind { .Folder => "${e.name}/", .File => if !b.for_look && s.files.contains(e.path) { "✓ ${e.name}" } else if b.for_look { e.name.clone() } else { "  ${e.name}" }, _ => e.name.clone() }
+        let name = match e.kind { .Folder => if e.name.ends_with("\\") { e.name.clone() } else { "${e.name}/" }, .File => if !b.for_look && s.files.contains(e.path) { "✓ ${e.name}" } else if b.for_look { e.name.clone() } else { "  ${e.name}" }, _ => e.name.clone() }
         v.indexed(i) { mut v => line(mut v, b.at == i, name, "", Msg.Pick { at: i }) }
     }
 }
@@ -322,12 +320,12 @@ fn work(s: State, mut v: tui.View<Msg>, done: u64, all: u64) {
     let t = v.theme()
     for i in 0..s.files.len() {
         if s.page == .Work && i == s.now {
-            v.text(leaf(s.files[i]), .{ width: .Fill, bold: true })
+            v.text(look.paths.leaf(s.files[i]), .{ width: .Fill, bold: true })
             v.progress(.{ permille: (done * 1000 / std.num.max(all, 1)).to_u16(), foreground: t.accent.foreground, track_color: t.raised })
             v.text(if all > 1 { look.cli.far(done, all, v.now() - std.num.min(s.since, v.now())) } else { "" }, .{ foreground: t.quiet.foreground })
-        } else if s.said[i] == "done" { v.text("✓ ${leaf(s.to[i])}", .{ width: .Fill, foreground: t.ok.foreground }) } else if s.said[i] != "" {
+        } else if s.said[i] == "done" { v.text("✓ ${look.paths.leaf(s.to[i])}", .{ width: .Fill, foreground: t.ok.foreground }) } else if s.said[i] != "" {
             v.text(s.said[i], .{ width: .Fill, wrap: true, foreground: t.danger.foreground })
-        } else { v.text(leaf(s.files[i]), .{ width: .Fill, foreground: t.quiet.foreground }) }
+        } else { v.text(look.paths.leaf(s.files[i]), .{ width: .Fill, foreground: t.quiet.foreground }) }
     }
     v.text("")
     if s.page == .Work { line(mut v, true, "Stop", "", .Stop) } else { line(mut v, true, "Back", "", .Back) }
@@ -380,8 +378,8 @@ fn worker(t: look.media.Tools, k: look.job.Link, quit: std.sync.Atomic<bool>, or
                 for i in 0..files.len() {
                     let _ = inbox.send(Msg.Begun { at: i, ns: std.perf.now_ns() })
                     let _ = wake.wake()
-                    let says = if k.stop.load(.Relaxed) { "${leaf(files[i])} was stopped" } else {
-                        try { if look.job.run(l, t, files[i], to[i], wish, k)? { "done" } else { "${leaf(files[i])} was stopped" } } catch { e => e.says.clone() }
+                    let says = if k.stop.load(.Relaxed) { "${look.paths.leaf(files[i])} was stopped" } else {
+                        try { if look.job.run(l, t, files[i], to[i], wish, k)? { "done" } else { "${look.paths.leaf(files[i])} was stopped" } } catch { e => e.says.clone() }
                     }
                     let _ = inbox.send(Msg.Ended { at: i, says: says })
                 }

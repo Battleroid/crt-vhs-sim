@@ -175,8 +175,9 @@ fn tell(mut s: Sound) {
 }
 /// Runs the bench until the deck plays steadily and has come to the video's first field.
 pub fn warm(mut s: Sound, mut from: look.media.Reader) fails { look.Problem } {
-    let quiet = Vec.filled<f32>(1602, 0.0)
-    let out = Vec.filled<f32>(1602, 0.0)
+    let one = (RATE.to_f64() / s.hz + 0.5).to_u64() * 2
+    let quiet = Vec.filled<f32>(one, 0.0)
+    let out = Vec.filled<f32>(one, 0.0)
     if s.straight {
         for _i in 0..60u64 { field(mut s) }
         for _i in 0..14u64 { field(mut s); tell(mut s); sim.audio.run(mut s.ear, quiet, mut out) }

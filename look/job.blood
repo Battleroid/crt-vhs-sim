@@ -22,17 +22,12 @@ fn ends(path: str, with: [str]) -> bool {
 pub fn still(path: str) -> bool { ends(path, STILLS) }
 pub fn known(path: str) -> bool { ends(path, STILLS) || ends(path, MOVIES) }
 
-/// A name without its ending.
-fn bare(leaf: str) -> str {
-    let n = (std.path.extension(leaf) ?? "").len()
-    if n > 0 && leaf.len() > n + 1 { leaf[0..leaf.len() - n - 1].clone() } else { leaf.clone() }
-}
 /// Where a file's result goes: beside it, or in the folder `dir`.
 pub fn named(path: str, dir: str) -> str {
-    let leaf = std.path.file_name(path) ?? path
-    let stem = bare(leaf)
+    let leaf = look.paths.leaf(path)
+    let stem = look.paths.bare(leaf)
     let to = "$stem-crt${if still(path) { ".png" } else { ".mp4" }}"
-    std.path.join(if dir != "" { dir } else { std.path.parent(path) ?? "" }, to)
+    look.paths.within(if dir != "" { dir } else { look.paths.folder(path) }, to)
 }
 
 /// How far a job is, in pictures, and the way to stop it. The job runs in a task of its own beside whoever watches.
@@ -45,7 +40,7 @@ fn stopped(k: Link) -> bool { k.stop.load(.Relaxed) }
 /// stand still.
 pub fn field_of(n: u64, fps: f64, rate: f64) -> f64 {
     if fps > rate * 1.25 { return std.f64.floor(n.to_f64() / fps * rate + 0.001) }
-    let two = std.f64.floor(rate / fps / 2.0 + 0.5) * 2.0
+    let two = std.f64.floor(rate / fps / 2.0 + 0.25) * 2.0
     n.to_f64() * std.num.max(two, 1.0)
 }
 
@@ -81,8 +76,8 @@ fn shown(l: look.Look, pic: [u8], wide: u64, high: u64) -> Vec<u8> needs { std.t
 
 /// A name beside `to` for what is not finished yet.
 fn part(to: str, end: str) -> str {
-    let leaf = std.path.file_name(to) ?? to
-    std.path.join(std.path.parent(to) ?? "", ".$leaf.part$end")
+    let leaf = look.paths.leaf(to)
+    look.paths.within(look.paths.folder(to), ".$leaf.part$end")
 }
 fn sweep(files: [str]) needs { std.sys.Fs } { for f in files { std.sys.Fs.remove(f) ?? () } }
 

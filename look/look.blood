@@ -57,21 +57,24 @@ const PICTURES: [str; 4] = ["noise.png", "lines.png", "warp.png", "tint.png"]
 pub fn open(path: str) -> Look needs { std.sys.Fs } fails { Problem } {
     let what = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) catch { _ => fail Problem { says: "There is no look at $path." } }
     if what.kind == .Dir { return folder(path)? }
-    if path.ends_with("look.json") { return folder(std.path.parent(path) ?? ".")? }
+    if path.ends_with("look.json") {
+        let dir = look.paths.folder(path)
+        return folder(if dir == "" { "." } else { dir })?
+    }
     let data = std.sys.Fs.read(path) catch { e => fail Problem { says: "Could not read $e." } }
     if data.len() > 1 && data[0] == 'P' && data[1] == 'K' { return zipped(path, data)? }
     if data.len() > 0 && data[0] == '{' { fail Problem { says: "$path is a saved setup. This needs an exported look: open the setup on the page, press Export look, and use crt-look.zip." } }
     fail Problem { says: "$path is not a look. Use the crt-look.zip that Export look saves, or the folder it unpacks to." }
 }
 fn folder(dir: str) -> Look needs { std.sys.Fs } fails { Problem } {
-    let json = std.sys.Fs.read(std.path.join(dir, "look.json")) ?? []
+    let json = std.sys.Fs.read(look.paths.within(dir, "look.json")) ?? []
     if json.len() == 0 {
         // A zip that was unpacked into a folder of its own name has the look one step further in.
-        let inner = std.path.join(dir, "crt-look")
-        if std.sys.Fs.exists(std.path.join(inner, "look.json")) ?? false { return folder(inner)? }
+        let inner = look.paths.within(dir, "crt-look")
+        if std.sys.Fs.exists(look.paths.within(inner, "look.json")) ?? false { return folder(inner)? }
         fail Problem { says: "There is no look in $dir. It should have look.json and four pictures in it." }
     }
-    build(dir, json, [std.sys.Fs.read(std.path.join(dir, n)) ?? [] for n in PICTURES])?
+    build(dir, json, [std.sys.Fs.read(look.paths.within(dir, n)) ?? [] for n in PICTURES])?
 }
 fn zipped(path: str, data: [u8]) -> Look fails { Problem } {
     let opts = zip.Options.default()

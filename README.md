@@ -132,6 +132,31 @@ Press **Export look** and you get a zip of two shader passes and four small pict
 - [Godot 4](examples/godot), on the whole window or on a TV in a 3D room
 - [Blood and WebGPU](examples/blood-webgpu), with the rules in Blood
 
+## Use the look on videos and pictures
+
+`crt-look` renders files in an exported look from a terminal, without the page. It needs [Blood](https://github.com/anomalyco/blood) 0.0.29 and clang to build, and ffmpeg for videos. On Windows, building also needs the Visual Studio Build Tools with **Desktop development with C++**, and makes `build/crt-look.exe`.
+
+```
+node make.mjs look
+build/crt-look
+```
+
+![The screen of crt-look, with a look and a video picked](docs/images/crt-look.png)
+
+Run on its own it opens its screen, where you pick a look and files. Files can also be dropped on the window. In a script, name them:
+
+```
+crt-look crt-look.zip holiday.mp4 beach.jpg
+```
+
+That writes `holiday-crt.mp4` and `beach-crt.png` beside the originals. `crt-look --help` lists the options for the size, the place, and cropping.
+
+- **Picture:** what the exported shaders draw, worked out on the processor, so it is the same on every computer and needs no graphics card. Videos keep their rate and length.
+- **Sound:** it goes through the tape, the deck, and the TV as they were set, with **Deck noise** on or off as it was. `--keep-sound`, or **Sound** on the screen, leaves it as it is.
+- **Older looks** do not say whether the tape was playing, how often it was copied, or its speed. Their sound is played from a first recording in SP, or straight from the antenna if the TV was tuned to it. Export the look again to have it right.
+
+`node tests/look_cli.mjs` tries the built program on clips it makes.
+
 ## Build
 
 The built files are included, so you only need this to change the simulation. Set `BLOOD` to the Blood 0.0.23 program, and `BLOOD_CC` and `BLOOD_WASM_LD` to `clang` and `wasm-ld` if they are not where `make.mjs` looks.

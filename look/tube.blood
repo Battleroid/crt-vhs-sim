@@ -217,19 +217,29 @@ pub fn draw(l: look.Look, s: Screen, t: look.tape.Tape, how: Store, mut out: Vec
         }
         line(l, s, t, glow, odd, y, mut row)
         if how == .Rgb {
-            for x in 0..w { for c in 0..3u64 { to[(i * w + x) * 3 + c] = (row[c * w + x] * 255.0 + 0.5).to_u8() } }
-        } else {
-            for x in 0..w { to[i * w + x] = (row[x] * 46.5594 + row[w + x] * 156.6288 + row[w * 2 + x] * 15.8118 + 16.5).to_u8() }
-            if i % 2 == 0 { for x in 0..w * 3 { sum[x] = row[x] } } else {
-                for c in 0..3u64 { for x in 0..w / 2 { sum[c * w + x] = (sum[c * w + x * 2] + sum[c * w + x * 2 + 1] + row[c * w + x * 2] + row[c * w + x * 2 + 1]) * 0.25 } }
-                for x in 0..w / 2 {
-                    let r = sum[x]
-                    let g = sum[w + x]
-                    let b = sum[w * 2 + x]
-                    to[w * STRIP + i / 2 * (w / 2) + x] = (r * -25.6640 + g * -86.3360 + b * 112.0 + 128.5).to_u8()
-                    to[w * STRIP * 5 / 4 + i / 2 * (w / 2) + x] = (r * 112.0 + g * -101.7303 + b * -10.2697 + 128.5).to_u8()
+            for k in 0..w / 8 {
+                for c in 0..3u64 {
+                    let v = look.vec.near(look.vec.load(row, c * w + k * 8) * look.vec.all(255.0)).to_array()
+                    for e in 0..8u64 { to[(i * w + k * 8 + e) * 3 + c] = v[e].to_u8() }
                 }
             }
+            continue
+        }
+        for k in 0..w / 8 {
+            let x = k * 8
+            let (r, g, b) = (look.vec.load(row, x), look.vec.load(row, w + x), look.vec.load(row, w * 2 + x))
+            let v = look.vec.near(look.vec.fma(r, look.vec.all(46.5594), look.vec.fma(g, look.vec.all(156.6288), look.vec.fma(b, look.vec.all(15.8118), look.vec.all(16.0))))).to_array()
+            for e in 0..8u64 { to[i * w + x + e] = v[e].to_u8() }
+        }
+        // Color is kept for every other dot of every other row: the mean of four.
+        for k in 0..w * 3 / 8 { look.vec.store(if i % 2 == 0 { look.vec.load(row, k * 8) } else { look.vec.load(sum, k * 8) + look.vec.load(row, k * 8) }, mut sum, k * 8) }
+        if i % 2 == 0 { continue }
+        for x in 0..w / 2 {
+            let r = (sum[x * 2] + sum[x * 2 + 1]) * 0.25
+            let g = (sum[w + x * 2] + sum[w + x * 2 + 1]) * 0.25
+            let b = (sum[w * 2 + x * 2] + sum[w * 2 + x * 2 + 1]) * 0.25
+            to[w * STRIP + i / 2 * (w / 2) + x] = (r * -25.6640 + g * -86.3360 + b * 112.0 + 128.5).to_u8()
+            to[w * STRIP * 5 / 4 + i / 2 * (w / 2) + x] = (r * 112.0 + g * -101.7303 + b * -10.2697 + 128.5).to_u8()
         }
     }
 }

@@ -47,8 +47,10 @@ From the project folder, run `node serve.mjs` and open http://localhost:8787/exa
 
 `node examples/blood-webgpu/make.mjs` builds the game again after a change.
 
+[crt-look](../README.md#use-the-look-on-videos-and-pictures) puts a look on videos and pictures instead, sound included.
+
 ## What a look keeps
 
 It keeps sharpness, color smear, reflections, dot crawl, noise, line jitter, picture shape, convergence, purity, line width, the mask, and glow.
 
-It is a snapshot, so it leaves out what depends on time or on the whole picture: the picture swelling when it gets bright, long phosphor trails, rolling, and sound. When interference is strong enough to break up the picture, the result is only a likeness.
+It is a snapshot, so it leaves out what depends on time or on the whole picture: the picture swelling when it gets bright, long phosphor trails, and rolling. The shaders make no sound. When interference is strong enough to break up the picture, the result is only a likeness.

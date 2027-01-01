@@ -1,4 +1,4 @@
-// Builds everything: node make.mjs [check|test|models]
+// Builds everything: node make.mjs [check|test|look]  (look: the crt-look program, into build/)
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -16,8 +16,10 @@ for (const [dir, ns, page] of [['sim', 'sim.p', 'params'], ['cam', 'cam.p', 'cam
   const list = readFileSync(`${dir}/params.txt`, 'utf8').split(/\r?\n/).filter((l) => l && !l.startsWith('#')).map((l) => { const [key, group, label, unit, lo, hi, def, choices] = l.split('|'); return { key, group, label, unit, lo: +lo, hi: +hi, def: +def, choices: choices?.split(',') }; });
   put(`${dir}/params_gen.blood`, `namespace ${ns}\n// Written by make.mjs from params.txt.\n${list.map((p, i) => `pub const ${p.key.toUpperCase()}: u64 = ${i}`).join('\n')}\npub const COUNT: u64 = ${list.length}\npub fn defaults() -> Vec<f64> {\n    [${list.map((p) => f(p.def)).join(', ')}]\n}\n`);
   put(`web/${page}.json`, JSON.stringify(list));
+  if (dir === 'sim') put('look/keys_gen.blood', `namespace look.keys\n// Written by make.mjs from params.txt: the names a look gives the bench's settings, in sim.p's order.\npub const KEYS: [str; ${list.length}] = [${list.map((p) => `"${p.key}"`).join(', ')}]\n`);
 }
 
 const what = process.argv[2];
 if (what === 'test') run('test');
+else if (what === 'look') run('build', 'look.main', '--release', '-o', `build/crt-look${process.platform === 'win32' ? '.exe' : ''}`);
 else { run('check'); if (what !== 'check') for (const n of ['sim', 'term', 'cam']) run('build', `${n}.api`, '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o', `web/${n}.wasm`); }

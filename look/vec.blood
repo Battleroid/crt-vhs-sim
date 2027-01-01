@@ -12,19 +12,11 @@ namespace look.vec
 /// `v` where `m` holds and nothing elsewhere.
 @inline(always) pub fn only(m: simd<bool, 8>, v: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.select(m, v, all(0.0)) }
 
-@inline(always) pub fn bits(v: simd<f32, 8>) -> simd<i32, 8> {
-    let a = v.to_array()
-    std.simd.i32x8.from_array([a[0].to_bits().to_i32(), a[1].to_bits().to_i32(), a[2].to_bits().to_i32(), a[3].to_bits().to_i32(), a[4].to_bits().to_i32(), a[5].to_bits().to_i32(), a[6].to_bits().to_i32(), a[7].to_bits().to_i32()])
-}
-@inline(always) pub fn from_bits(v: simd<i32, 8>) -> simd<f32, 8> {
-    let a = v.to_array()
-    std.simd.f32x8.from_array([std.f32.from_bits(a[0].to_u32()), std.f32.from_bits(a[1].to_u32()), std.f32.from_bits(a[2].to_u32()), std.f32.from_bits(a[3].to_u32()), std.f32.from_bits(a[4].to_u32()), std.f32.from_bits(a[5].to_u32()), std.f32.from_bits(a[6].to_u32()), std.f32.from_bits(a[7].to_u32())])
-}
-@inline(always) pub fn to_f(v: simd<i32, 8>) -> simd<f32, 8> {
-    let a = v.to_array()
-    std.simd.f32x8.from_array([a[0].to_f32(), a[1].to_f32(), a[2].to_f32(), a[3].to_f32(), a[4].to_f32(), a[5].to_f32(), a[6].to_f32(), a[7].to_f32()])
-}
+@inline(always) pub fn bits(v: simd<f32, 8>) -> simd<i32, 8> { std.simd.i32x8.from_u8_bits(std.simd.f32x8.to_u8_bits(v)) }
+@inline(always) pub fn from_bits(v: simd<i32, 8>) -> simd<f32, 8> { std.simd.f32x8.from_u8_bits(std.simd.i32x8.to_u8_bits(v)) }
 const MAGIC: f32 = 12582912.0 // 1.5 * 2^23: adding it leaves the nearest whole number in the low bits
+/// Whole numbers within four million of zero.
+@inline(always) @overflow(wrap) pub fn to_f(v: simd<i32, 8>) -> simd<f32, 8> { from_bits(v + std.simd.i32x8.splat(0x4B400000)) - all(MAGIC) }
 /// The nearest whole number, for anything within four million of zero.
 @inline(always) @overflow(wrap) pub fn near(v: simd<f32, 8>) -> simd<i32, 8> { bits(v + all(MAGIC)) - std.simd.i32x8.splat(0x4B400000) }
 /// The whole number at or below, give or take a millionth.
