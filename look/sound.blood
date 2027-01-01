@@ -47,8 +47,10 @@ pub fn rate(l: look.Look) -> u64 {
 }
 fn direct(v: [f64], h: look.Heard) -> bool { v[sim.p.TV_INPUT] > 0.5 && v[sim.p.VCR_LINK] == 3.0 || h.deck == 0 }
 
-pub fn open(l: look.Look) -> Sound {
+/// The bench and its ear, ready to start. Without `deck` the motors and clicks of the video deck are not heard.
+pub fn open(l: look.Look, deck: bool) -> Sound {
     let v = bench(l)
+    if !deck { v[sim.p.A_DECK] = 0.0 }
     let h = heard(l, v)
     let straight = direct(v, h)
     let copies = std.num.min(h.copies, 12)

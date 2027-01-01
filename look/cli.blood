@@ -6,6 +6,7 @@ crt-look LOOK FILE...        renders videos and pictures in an exported look
 
   -o, --out PATH   where the result goes: a file, or a folder
   --keep-sound     leave a video's sound as it is
+  --no-deck-noise  leave out the motors and clicks of the video deck
   --fill           crop to fill the TV instead of showing bars
   --height LINES   size of the result, 1080 if not given
   --overwrite      replace results that are there already"
@@ -24,6 +25,7 @@ pub fn asked(args: [str]) -> Asked fails { look.Problem } {
             "--" => plain = true,
             "-h" | "--help" => a.help = true,
             "--keep-sound" => a.wish.tape = false,
+            "--no-deck-noise" => a.wish.deck = false,
             "--fill" => a.wish.fill = true,
             "--overwrite" => a.wish.over = true,
             "-o" | "--out" | "--height" => {

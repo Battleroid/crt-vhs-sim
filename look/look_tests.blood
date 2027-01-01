@@ -84,7 +84,8 @@ test "slow videos keep to one kind of field and fast ones take turns" {
 test "the command line is read, and what makes no sense is refused" {
     let a = look.cli.asked(["look.zip", "--fill", "a.mp4", "-o", "out", "--keep-sound", "--height", "720", "--", "-b.mp4"])?
     assert a.paths == ["look.zip", "a.mp4", "-b.mp4"]
-    assert a.out == "out" && a.wish.fill && !a.wish.tape && a.wish.high == 720 && !a.wish.over
+    assert a.out == "out" && a.wish.fill && !a.wish.tape && a.wish.high == 720 && !a.wish.over && a.wish.deck
+    assert !look.cli.asked(["look.zip", "a.mp4", "--no-deck-noise"])?.wish.deck
     assert try { let _ = look.cli.asked(["--heigth", "7"])?; false } catch { _ => true }
     assert try { let _ = look.cli.asked(["--height", "7"])?; false } catch { _ => true }
 }
@@ -113,6 +114,10 @@ test "the screen picks, sets and asks before it replaces" {
         s.files = ["docs/images/export.jpg"]
         let _ = look.screen.key(mut s, terminal.KEY_DOWN)
         let _ = look.screen.key(mut s, terminal.KEY_DOWN)
+        let _ = look.screen.key(mut s, 32)
+        assert s.wish.tape && !s.wish.deck
+        app.draw { mut v => look.screen.draw(s, mut v, 0, 0) }
+        assert app.contains("Processed, no deck noise")
         let _ = look.screen.key(mut s, 32)
         assert !s.wish.tape
         app.draw { mut v => look.screen.draw(s, mut v, 0, 0) }

@@ -152,7 +152,7 @@ crt-look crt-look.zip holiday.mp4 beach.jpg
 That writes `holiday-crt.mp4` and `beach-crt.png` beside the originals. `crt-look --help` lists the options for the size, the place, and cropping.
 
 - **Picture:** what the exported shaders draw, worked out on the processor, so it is the same on every computer and needs no graphics card. Videos keep their rate and length.
-- **Sound:** it goes through the tape, the deck, and the TV as they were set, with **Deck noise** on or off as it was. `--keep-sound`, or **Sound** on the screen, leaves it as it is.
+- **Sound:** it goes through the tape, the deck, and the TV as they were set, with **Deck noise** on or off as it was. `--no-deck-noise` leaves out the motors and clicks of the deck, and `--keep-sound` leaves the sound as it is. **Sound** on the screen picks between the three.
 - **Older looks** do not say whether the tape was playing, how often it was copied, or its speed. Their sound is played from a first recording in SP, or straight from the antenna if the TV was tuned to it. Export the look again to have it right.
 
 `node tests/look_cli.mjs` tries the built program on clips it makes.
