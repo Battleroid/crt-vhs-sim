@@ -1,0 +1,185 @@
+/// A demo of the CRT and VHS simulator in 90 seconds. Its real output, recorded beforehand, with captions, keys, pointer and settings added here.
+/// build/film.txt says what is on screen and when. film/edit.mjs writes it, and joins the recordings into build/screen.mp4 and build/sound.wav.
+namespace bloodshot.crt_sim_demo
+
+priv const DIR: str = "A:/Projects/crt-video/build"
+priv const FPS: u64 = 60
+priv const TEXT: u8 = 16u8
+priv const LEFT: f32 = 32.0
+priv const FOOT: f32 = 496.0
+priv const GROUND: ui.Color = ui.Color.srgb(12u8, 13u8, 15u8, 1.0)
+priv const PAPER: ui.Color = ui.Color.srgb(244u8, 241u8, 232u8, 1.0)
+priv const AMBER: ui.Color = ui.Color.srgb(255u8, 176u8, 64u8, 1.0)
+
+/// A line of text in the corner. `row` counts up from the bottom.
+priv struct Line { from: u64, to: u64, row: u64, text: str, w: f32 }
+priv struct Press { at: u64, key: str, w: f32 }
+/// A setting and its value while it is being changed: how far along it is, from 0 to 1.
+priv struct Dial { at: u64, name: str, value: str, unit: str, part: f32, seen: f32 }
+@derive(Copy)
+priv struct Hand { at: u64, x: f32, y: f32, held: f32, ring: f32 }
+/// Big words: the name at the start and at the end.
+priv struct Sign { from: u64, to: u64, x: f32, y: f32, pt: f32, text: str }
+
+priv struct Cue { at: u64, kind: str }
+
+pub struct Demo { priv screen: bloodshot.VideoPlate, priv end: u64, priv lines: Vec<Line>, priv keys: Vec<Press>, priv dials: Vec<Dial>, priv hands: Vec<Hand>, priv signs: Vec<Sign>, priv cues: Vec<Cue> }
+
+priv fn fade(c: ui.Color, a: f32) -> ui.Color { ui.Color { a: c.a * ui.clamp01(a), ..c } }
+priv fn frames(n: u64) -> u64 { n * 1000000000 / FPS }
+priv fn soft(f: f32, from: f32, long: f32) -> f32 { bloodshot.smoother(ui.clamp01((f - from) / long)) }
+priv fn write(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, y: f32, pt: f32, ink: ui.Color) {
+    if ink.a > 0.004 { bloodshot.draw_text(mut v, mut stage, key, text, bloodshot.TextSpec { x, y, size_pt: pt, face: TEXT, ink }) }
+}
+
+/// To the nearest pixel.
+priv fn px(a: f32) -> f32 { std.f32.floor(a * 2.0 + 0.5) / 2.0 }
+/// A filled box over the video. Bloodshot's own panels lie under it. `round` is the radius of its corners.
+priv fn plate(mut v: ui.View<bloodshot.PreviewMsg>, key: str, r: ui.Rect, round: f32, ink: ui.Color) {
+    if ink.a <= 0.004 { return }
+    let x0 = px(r.x)
+    let y0 = px(r.y)
+    let x1 = px(r.x + r.w)
+    let y1 = px(r.y + r.h)
+    v.canvas(key, ui.Size { w: 960.0, h: 540.0 }, { mut c, _ =>
+        box(mut c, x0, y0 + round, x1, y1 - round, ink)
+        if round > 0.0 {
+            box(mut c, x0 + round, y0, x1 - round, y0 + round, ink)
+            box(mut c, x0 + round, y1 - round, x1 - round, y1, ink)
+            let st = ui.canvas.StrokeStyle { width: round, ink }
+            let q: f32 = 1.5707964
+            c.arc(ui.canvas.Pt.new(x1 - round, y1 - round), round * 0.5, 0.0, q, st)
+            c.arc(ui.canvas.Pt.new(x0 + round, y1 - round), round * 0.5, q, 2.0 * q, st)
+            c.arc(ui.canvas.Pt.new(x0 + round, y0 + round), round * 0.5, 2.0 * q, 3.0 * q, st)
+            c.arc(ui.canvas.Pt.new(x1 - round, y0 + round), round * 0.5, 3.0 * q, 4.0 * q, st)
+        }
+    })
+}
+priv fn box(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, ink: ui.Color) {
+    // One wide stroke: of what a canvas draws, only strokes lie over the video.
+    let y = (y0 + y1) * 0.5
+    c.line(ui.canvas.Pt.new(x0, y), ui.canvas.Pt.new(x1, y), ui.canvas.StrokeStyle { width: y1 - y0, ink })
+}
+
+impl bloodshot.Painter for Demo {
+    fn draw(d: Demo, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let n = std.num.min(sample.frame, d.end - 1)
+        let f = n.to_f32()
+        let st = v.style(ui.Style { bg: .Some(GROUND) })
+        v.stack("root", ui.Box { style: st, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.video(d.screen, frames(n) + frames(1) / 2, ui.Rect.new(0.0, 0.0, 960.0, 540.0), 1.0)
+            for i in 0..d.hands.len() {
+                let h = d.hands[i]
+                if h.at != n { continue }
+                let sk = bloodshot.Sketch.new()
+                bloodshot.draw_cursor(mut sk, bloodshot.CursorKind.Arrow, bloodshot.CursorSpec { x: h.x, y: h.y, scale: 1.3, click_down: h.held, ripple_progress: h.ring, ripple_color: AMBER, alpha: 1.0 })
+                v.canvas("pointer", ui.Size { w: 960.0, h: 540.0 }, { mut c, _ => let _ = bloodshot.paint_sketch(sk, mut c) })
+            }
+            for i in 0..d.signs.len() {
+                let s = d.signs[i]
+                if n < s.from || n >= s.to { continue }
+                let a = soft(f, s.from.to_f32(), 18.0) * (1.0 - soft(f, s.to.to_f32() - 18.0, 18.0))
+                write(mut v, mut stage, "sign$i", s.text, s.x, s.y, s.pt, fade(PAPER, a))
+            }
+            for i in 0..d.lines.len() {
+                let l = d.lines[i]
+                if n < l.from || n >= l.to { continue }
+                let a = soft(f, l.from.to_f32() - 1.0, 10.0) * (1.0 - soft(f, l.to.to_f32() - 7.0, 7.0))
+                let y = FOOT - l.row.to_f32() * 31.0
+                plate(mut v, "back$i", ui.Rect.new(LEFT - 10.0, y - 2.0, l.w + 20.0, 31.0), 0.0, fade(GROUND, a * 0.78))
+                write(mut v, mut stage, "line$i", l.text, LEFT, y, 21.0, fade(PAPER, a))
+            }
+            for i in 0..d.keys.len() {
+                let k = d.keys[i]
+                if n < k.at || n >= k.at + 55 { continue }
+                let a = soft(f, k.at.to_f32() - 2.0, 6.0) * (1.0 - soft(f, k.at.to_f32() + 45.0, 10.0))
+                let down = if n < k.at + 10 { 1.5 } else { 0.0 }
+                let wide = k.w + 22.0
+                plate(mut v, "key$i", ui.Rect.new(928.0 - wide, 484.0 + down, wide, 36.0), 7.0, fade(PAPER, a))
+                // The same key as a panel, hidden by the video: the checker measures contrast against panels and does not see strokes.
+                let _ = bloodshot.draw_panel(mut v, "keyback$i", ui.Rect.new(928.0 - wide, 484.0 + down, wide, 36.0), bloodshot.PanelSpec { radius: 7.0, fill: fade(PAPER, a) })
+                write(mut v, mut stage, "keyname$i", k.key, 928.0 - wide + 11.0, 488.0 + down, 21.0, fade(GROUND, a))
+            }
+            for i in 0..d.dials.len() {
+                let q = d.dials[i]
+                if q.at != n { continue }
+                plate(mut v, "dial", ui.Rect.new(698.0, 478.0, 240.0, 47.0), 0.0, fade(GROUND, 0.78 * q.seen))
+                write(mut v, mut stage, "dialname${q.name}", q.name, 708.0, 480.0, 17.0, fade(PAPER, q.seen))
+                // The number and its unit each keep their place, so that nothing shakes as the figures change.
+                write(mut v, mut stage, "dialvalue${q.name}", q.value, 872.0, 480.0, 17.0, fade(PAPER, q.seen))
+                write(mut v, mut stage, "dialunit${q.name}", q.unit, 904.0, 480.0, 17.0, fade(PAPER, q.seen))
+                plate(mut v, "dialtrack", ui.Rect.new(708.0, 511.0, 220.0, 3.0), 0.0, fade(PAPER, 0.3 * q.seen))
+                plate(mut v, "dialpart", ui.Rect.new(708.0, 511.0, std.num.max(3.0, 220.0 * ui.clamp01(q.part)), 3.0), 0.0, fade(AMBER, q.seen))
+            }
+        }
+    }
+}
+
+priv fn number(s: str) -> f32 fails { bloodshot.Error } {
+    let x = std.num.parse_f64(s) catch { _ => fail bloodshot.err(bloodshot.ErrorKind.Io, "bad number in film.txt: $s") }
+    x.to_f32()
+}
+priv fn count(s: str) -> u64 fails { bloodshot.Error } { number(s)?.to_u64() }
+
+priv fn hands(d: Demo) needs { std.sys.Fs } fails { bloodshot.Error } {
+    let track = audio.sfx.Track.new(frames(d.end), 48000u32)
+    for c in d.cues {
+        let at = frames(c.at)
+        if c.kind == "down" { track.mouse_click(at, 0.0, 0.35) }
+        else if c.kind == "key" || c.kind == "enter" { track.key_press(at, 0.0, audio.sfx.FoleyLevel.Shimmer) }
+        else { track.key_tick(at, 0.0, 0.4) }
+    }
+    bloodshot.write_wav_i16("$DIR/keys.wav", track.master_clean(-34.0, -9.0))?
+}
+
+priv fn film(screen: bloodshot.VideoPlate, sound: bool) -> bloodshot.Scene<Demo> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let text = std.sys.Fs.read_text("$DIR/film.txt") catch { _ => fail bloodshot.err(bloodshot.ErrorKind.Io, "cannot read film.txt") }
+    let _ = bloodshot.register_font_file("$DIR/Barlow-SemiBold.ttf", TEXT)
+    let d = Demo { screen, end: 0, lines: [], keys: [], dials: [], hands: [], signs: [], cues: [] }
+    let cuts: Vec<u64> = []
+    for line in text.split("\n") {
+        let w = line.split("\t")
+        if w.len() < 2 { continue }
+        if w[0] == "end" { d.end = count(w[1])? }
+        else if w[0] == "cut" { cuts.push(frames(count(w[1])?)) }
+        else if w[0] == "line" { let t = w[4].clone(); let wide = bloodshot.exact_advance(t, 21.0, TEXT); d.lines.push(Line { from: count(w[1])?, to: count(w[2])?, row: count(w[3])?, text: t, w: wide }) }
+        else if w[0] == "key" { let t = w[2].clone(); let wide = bloodshot.exact_advance(t, 21.0, TEXT); d.keys.push(Press { at: count(w[1])?, key: t, w: wide }) }
+        else if w[0] == "dial" { d.dials.push(Dial { at: count(w[1])?, name: w[2].clone(), value: w[3].clone(), unit: w[4].clone(), part: number(w[5])?, seen: number(w[6])? }) }
+        else if w[0] == "hand" { d.hands.push(Hand { at: count(w[1])?, x: number(w[2])?, y: number(w[3])?, held: number(w[4])?, ring: number(w[5])? }) }
+        else if w[0] == "cue" { d.cues.push(Cue { at: count(w[1])?, kind: w[2].clone() }) }
+        else if w[0] == "sign" { d.signs.push(Sign { from: count(w[1])?, to: count(w[2])?, x: number(w[3])?, y: number(w[4])?, pt: number(w[5])?, text: w[6].clone() }) }
+    }
+    // The simulator's own sound, and the keys and the mouse, which are made here.
+    let clips: Vec<bloodshot.AudioClip> = if sound { hands(d)?; [bloodshot.AudioClip.single("$DIR/sim.wav"), bloodshot.AudioClip.single("$DIR/keys.wav")] } else { [] }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Film")
+    let long = frames(d.end)
+    seq.seek(long)
+    bloodshot.Scene<Demo> {
+        title: "CRT and VHS simulator demo", duration_ns: long, rig: move d, tl: seq.compile_timeline()?, audio: clips, cuts, auto_glide: true
+        spec: bloodshot.CanvasSpec.hd1080p60()
+        fonts: [bloodshot.FontSpec { slot: TEXT, spec: "$DIR/Barlow-SemiBold.ttf" }]
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        let .Some(opts) = params.finish()? else { return 0u8 }
+        let screen = bloodshot.VideoSource.open("$DIR/screen.mp4")?
+        defer screen.close()
+        bloodshot.run_scene_cli(film(screen.plate(), opts.uses_audio())?, opts)
+    } catch {
+        e => { std.sys.Stdio.eprintln("CRT simulator demo: ${e.detail}"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        run(std.os.args())
+    }
+}
