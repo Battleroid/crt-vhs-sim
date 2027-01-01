@@ -159,7 +159,7 @@ That writes `holiday-crt.mp4` and `beach-crt.png` beside the originals. `crt-loo
 
 ## Build
 
-The built files are included, so you only need this to change the simulation. Set `BLOOD` to the Blood 0.0.23 program, and `BLOOD_CC` and `BLOOD_WASM_LD` to `clang` and `wasm-ld` if they are not where `make.mjs` looks.
+The built files are included, so you only need this to change the simulation. It needs Blood 0.0.29 and [LLVM](https://github.com/llvm/llvm-project/releases) 16 or newer. Blood finds LLVM's `clang` and `wasm-ld` by itself. Set `BLOOD` if `blood` is not on the `PATH`. The included files were built with LLVM 23.1.8.
 
 ```
 node make.mjs

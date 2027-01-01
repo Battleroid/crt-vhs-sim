@@ -1,12 +1,10 @@
 // Builds everything: node make.mjs [check|test|look]  (look: the crt-look program, into build/)
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { homedir } from 'node:os';
 process.chdir(import.meta.dirname);
-const HERE = 'A:/tmp/blood-0.0.23/bin/blood.exe', BLOOD = process.env.BLOOD ?? (existsSync(HERE) ? HERE : 'blood');
-try { execFileSync(BLOOD, ['--version'], { stdio: 'ignore' }); } catch (e) { if (e.code === 'ENOENT') { console.error('Blood 0.0.23 was not found. Set BLOOD to its program.'); process.exit(1); } }
-const env = { ...process.env, BLOOD_CC: process.env.BLOOD_CC ?? 'C:/Program Files/LLVM/bin/clang.exe', BLOOD_WASM_LD: process.env.BLOOD_WASM_LD ?? `${homedir().replaceAll('\\', '/')}/emsdk/upstream/bin/wasm-ld.exe` };
-const run = (...a) => { try { execFileSync(BLOOD, a, { env, stdio: 'inherit' }); } catch (e) { process.exit(e.status || 1); } };
+const BLOOD = process.env.BLOOD ?? 'blood';
+try { execFileSync(BLOOD, ['--version'], { stdio: 'ignore' }); } catch (e) { if (e.code === 'ENOENT') { console.error('Blood 0.0.29 was not found. Set BLOOD to its program.'); process.exit(1); } }
+const run = (...a) => { try { execFileSync(BLOOD, a, { stdio: 'inherit' }); } catch (e) { process.exit(e.status || 1); } };
 mkdirSync('build', { recursive: true });
 
 // Each parameter table is one text file. Blood gets names for the places in it, the page gets the labels and ranges.
