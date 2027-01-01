@@ -5,6 +5,7 @@ namespace look.job
 @derive(Copy) pub struct Wish {
     pub fill: bool = false        // crop to fill the TV instead of bars
     pub tape: bool = true         // the sound goes through the tape and the TV too
+    pub deck: bool = true         // the deck's motors and clicks are heard, if the look has them on
     pub high: u64 = 1080
     pub over: bool = false        // files that are there may be replaced
 }
@@ -103,7 +104,7 @@ fn shoot(l: look.Look, t: look.media.Tools, c: look.media.Clip, w: Wish, seen: s
     let screen = look.tube.open(l, wide(w.high), w.high, MASK)
     let tape = look.tape.blank(l.rows)
     let out = Vec.filled<u8>(look.tube.size(screen, .Yuv), 0)
-    let track = if c.sound && w.tape { ears(l, t, c, heard)? } else { [] } // one, or none
+    let track = if c.sound && w.tape { ears(l, t, c, heard, w.deck)? } else { [] } // one, or none
     let from = look.media.read(t, c, w.fill, 0.0, 0) catch { e => { shut(move track); fail e } }
     let into = look.media.write(t, seen, screen.w, screen.h, c.num, c.den) catch { e => { shut(move track); look.media.drop(move from); fail e } }
     let n: u64 = 0
@@ -138,8 +139,8 @@ fn shoot(l: look.Look, t: look.media.Tools, c: look.media.Clip, w: Wish, seen: s
 
 /// The sound on its way: what makes it, what it is made from, the file it goes to, and how many fields of it there are.
 linear struct Ears { sound: look.sound.Sound, from: look.media.Reader, fd: std.os.Fd, fields: u64 }
-fn ears(l: look.Look, t: look.media.Tools, c: look.media.Clip, to: str) -> Vec<Ears> needs { std.sys.Fs, std.sys.Process } fails { look.Problem } {
-    let s = look.sound.open(l)
+fn ears(l: look.Look, t: look.media.Tools, c: look.media.Clip, to: str, deck: bool) -> Vec<Ears> needs { std.sys.Fs, std.sys.Process } fails { look.Problem } {
+    let s = look.sound.open(l, deck)
     let r = look.media.listen(t, c, look.sound.rate(l), 0.0, 0.0)?
     look.sound.warm(mut s, mut r) catch { e => { look.media.drop(move r); fail e } }
     let fd = std.sys.Fs.open(to, .Truncate) catch { _ => { look.media.drop(move r); fail look.Problem { says: "Could not write beside the result." } } }

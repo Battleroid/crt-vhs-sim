@@ -99,7 +99,7 @@ pub fn hear(mut s: State, msg: Msg) -> tui.Action needs { std.sys.Fs } {
             match row {
                 .Look => open(mut s, true),
                 .Files => open(mut s, false),
-                .Sound => s.wish.tape = !s.wish.tape,
+                .Sound => if !s.wish.tape { s.wish.tape = true; s.wish.deck = true } else if s.wish.deck { s.wish.deck = false } else { s.wish.tape = false },
                 .Shape => { s.wish.fill = !s.wish.fill; see(mut s) },
                 .Size => {
                     let n: u64 = 0
@@ -294,7 +294,7 @@ fn form(s: State, mut v: tui.View<Msg>) {
         match r {
             .Look => line(mut v, on, "Look", if s.look == "" { "Choose" } else { look.paths.leaf(s.look) }, Msg.Press { row: r }),
             .Files => line(mut v, on, "Files", files, Msg.Press { row: r }),
-            .Sound => line(mut v, on, "Sound", if s.wish.tape { "Processed" } else { "Original" }, Msg.Press { row: r }),
+            .Sound => line(mut v, on, "Sound", if !s.wish.tape { "Original" } else if s.wish.deck { "Processed" } else { "Processed, no deck noise" }, Msg.Press { row: r }),
             .Shape => line(mut v, on, "Picture", if s.wish.fill { "Cropped to fill" } else { "Whole, with bars" }, Msg.Press { row: r }),
             .Size => line(mut v, on, "Size", size, Msg.Press { row: r }),
             .Go => line(mut v, on, "Render", "", Msg.Press { row: r }),
