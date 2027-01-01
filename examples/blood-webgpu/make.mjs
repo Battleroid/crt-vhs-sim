@@ -1,4 +1,4 @@
 // Builds the game: node examples/blood-webgpu/make.mjs
-import { execFileSync } from 'node:child_process'; import { existsSync } from 'node:fs'; import { homedir } from 'node:os';
-const HERE = 'A:/tmp/blood-0.0.23/bin/blood.exe', BLOOD = process.env.BLOOD ?? (existsSync(HERE) ? HERE : 'blood'), env = { ...process.env, BLOOD_CC: process.env.BLOOD_CC ?? 'C:/Program Files/LLVM/bin/clang.exe', BLOOD_WASM_LD: process.env.BLOOD_WASM_LD ?? `${homedir().replaceAll('\\', '/')}/emsdk/upstream/bin/wasm-ld.exe` };
-for (const a of [['check'], ['build', 'game.api', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o', 'game.wasm']]) try { execFileSync(BLOOD, a, { cwd: import.meta.dirname, env, stdio: 'inherit' }); } catch (e) { if (e.code === 'ENOENT') console.error('Blood 0.0.23 was not found. Set BLOOD to its program.'); process.exit(1); }
+import { execFileSync } from 'node:child_process';
+const BLOOD = process.env.BLOOD ?? 'blood';
+for (const a of [['check'], ['build', 'game.api', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o', 'game.wasm']]) try { execFileSync(BLOOD, a, { cwd: import.meta.dirname, stdio: 'inherit' }); } catch (e) { if (e.code === 'ENOENT') console.error('Blood 0.0.29 was not found. Set BLOOD to its program.'); process.exit(1); }
